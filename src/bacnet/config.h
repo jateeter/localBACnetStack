@@ -203,6 +203,13 @@
 #define BACNET_CREATE_OBJECT_TYPE_MAX 32
 #endif
 
+/* Maximum nesting depth of Device_Write_Property() when objects write to
+   other objects, such as a Channel or Timer writing to its members.
+   The first level is the WriteProperty request itself. */
+#if !defined(BACNET_WRITE_PROPERTY_NESTING_MAX)
+#define BACNET_WRITE_PROPERTY_NESTING_MAX 5
+#endif
+
 /* some modules have debugging enabled using PRINT_ENABLED */
 #if !defined(PRINT_ENABLED)
 #define PRINT_ENABLED 0
@@ -242,6 +249,7 @@
     defined(BACAPP_DESTINATION) || \
     defined(BACAPP_BDT_ENTRY) || \
     defined(BACAPP_FDT_ENTRY) || \
+    defined(BACAPP_VMAC_ENTRY) || \
     defined(BACAPP_ACTION_COMMAND) || \
     defined(BACAPP_SCALE) || \
     defined(BACAPP_SHED_LEVEL) || \
@@ -328,6 +336,8 @@
 #define BACAPP_BDT_ENTRY
 #undef BACAPP_FDT_ENTRY
 #define BACAPP_FDT_ENTRY
+#undef BACAPP_VMAC_ENTRY
+#define BACAPP_VMAC_ENTRY
 #undef BACAPP_ACTION_COMMAND
 #define BACAPP_ACTION_COMMAND
 #undef BACAPP_SCALE
@@ -372,6 +382,7 @@
     defined(BACAPP_SECURE_CONNECT) || \
     defined(BACAPP_BDT_ENTRY) || \
     defined(BACAPP_FDT_ENTRY) || \
+    defined(BACAPP_VMAC_ENTRY) || \
     defined(BACAPP_ACTION_COMMAND) || \
     defined(BACAPP_SCALE) || \
     defined(BACAPP_SHED_LEVEL) || \

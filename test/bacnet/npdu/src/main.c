@@ -34,7 +34,7 @@ static void test_NPDU_Network(void)
     BACNET_ADDRESS src = { 0 };
     BACNET_ADDRESS npdu_dest = { 0 };
     BACNET_ADDRESS npdu_src = { 0 };
-    int len = 0, null_len = 0, test_len = 0, legacy_len;
+    int len = 0, null_len = 0, test_len = 0;
     bool data_expecting_reply = true;
     BACNET_NETWORK_MESSAGE_TYPE network_message_type =
         NETWORK_MESSAGE_NETWORK_NUMBER_IS;
@@ -50,10 +50,8 @@ static void test_NPDU_Network(void)
     zassert_equal(len, null_len, NULL);
     zassert_not_equal(len, 0, NULL);
     /* can we get the info back? */
-    legacy_len = npdu_decode(pdu, &npdu_dest, &npdu_src, &npdu_data);
     test_len =
         bacnet_npdu_decode(pdu, sizeof(pdu), &npdu_dest, &npdu_src, &npdu_data);
-    zassert_equal(test_len, legacy_len, NULL);
     zassert_not_equal(test_len, 0, NULL);
     zassert_equal(len, test_len, NULL);
     zassert_equal(npdu_data.data_expecting_reply, data_expecting_reply, NULL);
@@ -288,12 +286,25 @@ static void test_NPDU_Confirmed_Service(void)
     pdu_len = npdu_len + apdu_len;
     status = npdu_confirmed_service(pdu, pdu_len);
     zassert_true(status, NULL);
+    status = npdu_confirmed_service_pdu(pdu, pdu_len);
+    zassert_true(status, NULL);
     /* unconfirmed service */
     apdu_len = whois_encode_apdu(&pdu[npdu_len], -1, -1);
     zassert_true(apdu_len > 0, NULL);
     pdu_len = npdu_len + apdu_len;
     status = npdu_confirmed_service(pdu, pdu_len);
     zassert_false(status, NULL);
+    status = npdu_confirmed_service_pdu(pdu, pdu_len);
+    zassert_false(status, NULL);
+    /* confirmed-service reply */
+    pdu[npdu_len] = PDU_TYPE_COMPLEX_ACK;
+    pdu[npdu_len + 1] = invoke_id;
+    pdu[npdu_len + 2] = SERVICE_CONFIRMED_READ_PROPERTY;
+    pdu_len = npdu_len + 3;
+    status = npdu_confirmed_service(pdu, pdu_len);
+    zassert_false(status, NULL);
+    status = npdu_confirmed_service_pdu(pdu, pdu_len);
+    zassert_true(status, NULL);
 }
 
 #if defined(CONFIG_ZTEST_NEW_API)

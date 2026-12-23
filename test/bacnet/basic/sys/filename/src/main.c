@@ -63,6 +63,8 @@ static void testFilenameValid(void)
     const char *data_valid = "certs/mycert.pem";
     bool valid = false;
 
+    filename_allowed_dir_clear();
+    filename_denied_path_clear();
     valid = filename_path_valid(NULL);
     zassert_false(valid, NULL);
     valid = filename_path_valid(data0);
@@ -81,10 +83,147 @@ static void testFilenameValid(void)
     zassert_false(valid, NULL);
     valid = filename_path_valid(data7);
     zassert_false(valid, NULL);
+    /* lexical check succeeds without an allowlist, while full path check
+       fails closed until an allowed directory is registered */
+    zassert_true(filename_path_lexical_valid(data_valid), NULL);
+    zassert_false(filename_path_valid(data_valid), NULL);
+    zassert_true(filename_allowed_dir_add("certs"), NULL);
     valid = filename_path_valid(data_valid);
     zassert_true(valid, NULL);
+    filename_allowed_dir_clear();
+
+    /* additional lexical edge cases */
+    zassert_false(filename_path_valid("\\Windows\\win.ini"), NULL);
+    zassert_false(filename_path_valid("."), NULL);
+    zassert_false(filename_path_valid("./file.bin"), NULL);
+    zassert_false(filename_path_valid(".\\file.bin"), NULL);
+    zassert_false(filename_path_valid("files/."), NULL);
+    zassert_false(filename_path_valid("files\\."), NULL);
+    zassert_false(filename_path_valid("files/"), NULL);
+    zassert_false(filename_path_valid("files\\"), NULL);
+    zassert_false(filename_path_valid("files/\\a.bin"), NULL);
+    zassert_false(filename_path_valid("files\\/a.bin"), NULL);
+    zassert_false(filename_path_valid("files/bad\nname"), NULL);
 
     return;
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(filename_tests, testFilenameAllowedDirs)
+#else
+static void testFilenameAllowedDirs(void)
+#endif
+{
+    size_t added = 0U;
+
+    filename_allowed_dir_clear();
+    filename_denied_path_clear();
+    zassert_equal(filename_allowed_dir_count(), 0U, NULL);
+    /* empty allowlist fails closed */
+    zassert_false(filename_path_valid("conf/secrets.ini"), NULL);
+    zassert_false(filename_path_valid("files/backup_1.bin"), NULL);
+
+    /* invalid directory registrations are rejected */
+    zassert_false(filename_allowed_dir_add(NULL), NULL);
+    zassert_false(filename_allowed_dir_add(""), NULL);
+    zassert_false(filename_allowed_dir_add("/"), NULL);
+    zassert_false(filename_allowed_dir_add("\\"), NULL);
+    zassert_false(filename_allowed_dir_add("."), NULL);
+    zassert_false(filename_allowed_dir_add("./"), NULL);
+    zassert_false(filename_allowed_dir_add("../files"), NULL);
+    zassert_false(filename_allowed_dir_add("/var/files"), NULL);
+    zassert_false(filename_allowed_dir_add("C:\\files"), NULL);
+    zassert_equal(filename_allowed_dir_count(), 0U, NULL);
+
+    /* add multiple directories and verify deduplication */
+    zassert_true(filename_allowed_dir_add("files"), NULL);
+    zassert_true(filename_allowed_dir_add("files/"), NULL);
+    zassert_true(filename_allowed_dir_add("uploads/"), NULL);
+    zassert_equal(filename_allowed_dir_count(), 2U, NULL);
+    zassert_equal(strcmp(filename_allowed_dir_get(0), "files"), 0, NULL);
+    zassert_equal(strcmp(filename_allowed_dir_get(1), "uploads"), 0, NULL);
+    zassert_is_null(filename_allowed_dir_get(2), NULL);
+
+    /* allowed paths */
+    zassert_true(filename_path_valid("files/backup_1.bin"), NULL);
+    zassert_true(filename_path_valid("files/sub/data.bin"), NULL);
+    zassert_true(filename_path_valid("uploads/report.txt"), NULL);
+#if defined(_WIN32)
+    zassert_true(filename_path_valid("files\\backup_1.bin"), NULL);
+#else
+    /* on POSIX, backslash is a literal filename character, not a separator */
+    zassert_false(filename_path_valid("files\\outside.bin"), NULL);
+#endif
+
+    /* disallowed paths outside allowed dirs or prefix-boundary attacks */
+    zassert_false(filename_path_valid("backup_1.bin"), NULL);
+    zassert_false(filename_path_valid("conf/secrets.ini"), NULL);
+    zassert_false(filename_path_valid("bin/bacrp"), NULL);
+    zassert_false(filename_path_valid("files_secret/key.pem"), NULL);
+    zassert_false(filename_path_valid("files"), NULL);
+    zassert_false(filename_path_valid("files/"), NULL);
+    zassert_false(filename_path_valid("files/../bin/bacrp"), NULL);
+
+    /* parse delimited directory list */
+    filename_allowed_dir_clear();
+    added = filename_allowed_dirs_parse(
+        " files , uploads/; sub/dir , ../bad , /abs , . ");
+    zassert_equal(added, 3U, NULL);
+    zassert_equal(filename_allowed_dir_count(), 3U, NULL);
+    zassert_true(filename_path_valid("files/a.bin"), NULL);
+    zassert_true(filename_path_valid("uploads/b.bin"), NULL);
+    zassert_true(filename_path_valid("sub/dir/c.bin"), NULL);
+    zassert_false(filename_path_valid("sub/other.bin"), NULL);
+
+    /* explicitly denied paths are flagged by filename_path_denied() while
+       remaining valid for device-local backend access inside an allowed dir */
+    zassert_true(filename_allowed_dir_add("certs"), NULL);
+    zassert_true(filename_path_valid("certs/server_cert.pem"), NULL);
+    zassert_true(filename_path_valid("certs/server_key.pem"), NULL);
+    zassert_false(filename_path_denied("certs/server_key.pem"), NULL);
+    zassert_true(filename_denied_path_add("certs/server_key.pem"), NULL);
+    zassert_true(filename_denied_path_add("certs/server_key.pem"), NULL);
+    zassert_false(filename_path_denied("certs/server_cert.pem"), NULL);
+    zassert_true(filename_path_denied("certs/server_key.pem"), NULL);
+    zassert_true(filename_path_valid("certs/server_key.pem"), NULL);
+    filename_denied_path_clear();
+    zassert_false(filename_path_denied("certs/server_key.pem"), NULL);
+
+    filename_allowed_dir_clear();
+    zassert_equal(filename_allowed_dir_count(), 0U, NULL);
+
+    /* parent directory extraction for relative file pathnames */
+    zassert_false(filename_allowed_parent_dir_add(NULL), NULL);
+    zassert_false(filename_allowed_parent_dir_add(""), NULL);
+    zassert_false(filename_allowed_parent_dir_add("ca_cert.pem"), NULL);
+    zassert_false(filename_allowed_parent_dir_add("/etc/ca_cert.pem"), NULL);
+    zassert_false(filename_allowed_parent_dir_add("../certs/ca.pem"), NULL);
+    zassert_false(filename_allowed_parent_dir_add("certs/sub/.."), NULL);
+    zassert_false(filename_allowed_parent_dir_add("certs/"), NULL);
+    zassert_equal(filename_allowed_dir_count(), 0U, NULL);
+
+    zassert_true(
+        filename_allowed_parent_dir_add("certs/server_cert.pem"), NULL);
+    zassert_true(filename_allowed_parent_dir_add("certs/ca_cert.pem"), NULL);
+    zassert_true(filename_allowed_parent_dir_add("certs/sub/issuer.pem"), NULL);
+    zassert_equal(filename_allowed_dir_count(), 2U, NULL);
+    zassert_equal(strcmp(filename_allowed_dir_get(0), "certs"), 0, NULL);
+    zassert_equal(strcmp(filename_allowed_dir_get(1), "certs/sub"), 0, NULL);
+    zassert_true(filename_path_valid("certs/server_cert.pem"), NULL);
+    zassert_true(filename_path_valid("certs/sub/issuer.pem"), NULL);
+#if defined(_WIN32)
+    zassert_true(
+        filename_allowed_parent_dir_add("win_certs\\ca_cert.pem"), NULL);
+    zassert_true(filename_allowed_parent_dir_add("mix/sub\\issuer.pem"), NULL);
+    zassert_true(filename_path_valid("win_certs\\ca_cert.pem"), NULL);
+    zassert_true(filename_path_valid("mix/sub\\issuer.pem"), NULL);
+#else
+    zassert_false(
+        filename_allowed_parent_dir_add("win_certs\\ca_cert.pem"), NULL);
+#endif
+
+    filename_allowed_dir_clear();
+    zassert_equal(filename_allowed_dir_count(), 0U, NULL);
 }
 
 /**
@@ -98,7 +237,8 @@ void test_main(void)
 {
     ztest_test_suite(
         filename_tests, ztest_unit_test(testFilename),
-        ztest_unit_test(testFilenameValid));
+        ztest_unit_test(testFilenameValid),
+        ztest_unit_test(testFilenameAllowedDirs));
 
     ztest_run_test_suite(filename_tests);
 }

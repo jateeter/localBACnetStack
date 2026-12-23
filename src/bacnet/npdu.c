@@ -426,38 +426,6 @@ void npdu_encode_npdu_network(
  *  in section 6.2.2 of the BACnet standard.
  * @param npdu [in] Buffer holding the received NPDU header bytes (must be at
  * least 2)
- * @param dest [out] Returned with routing destination information if the NPDU
- *                   has any and if this points to non-null storage for it.
- *                   If dest->net and dest->len are 0 on return, there is no
- *                   routing destination information.
- * @param src  [out] Returned with routing source information if the NPDU
- *                   has any and if this points to non-null storage for it.
- *                   If src->net and src->len are 0 on return, there is no
- *                   routing source information.
- *                   This src describes the original source of the message when
- *                   it had to be routed to reach this BACnet Device.
- * @param npdu_data [out] Returns a filled-out structure with information
- *                   decoded from the NCPI and other NPDU
- * bytes.
- * @return On success, returns the number of bytes which were decoded from the
- *         NPDU section; if this is a  network layer message, there may
- * be more bytes left in the NPDU; if not a network msg, the APDU follows. If 0
- * or negative, there were problems with the data or arguments.
- */
-int npdu_decode(
-    const uint8_t *npdu,
-    BACNET_ADDRESS *dest,
-    BACNET_ADDRESS *src,
-    BACNET_NPDU_DATA *npdu_data)
-{
-    return bacnet_npdu_decode(npdu, MAX_NPDU, dest, src, npdu_data);
-}
-
-/** Decode the NPDU portion of a received message, particularly the NCPI byte.
- *  The Network Layer Protocol Control Information byte is described
- *  in section 6.2.2 of the BACnet standard.
- * @param npdu [in] Buffer holding the received NPDU header bytes (must be at
- * least 2)
  * @param pdu_len [in] Length of the received data to prevent overruns.
  * @param dest [out] Returned with routing destination information if the NPDU
  *                   has any and if this points to non-null storage for it.
@@ -673,6 +641,48 @@ bool npdu_confirmed_service(const uint8_t *pdu, uint16_t pdu_len)
                 if ((pdu[apdu_offset] & 0xF0) ==
                     PDU_TYPE_CONFIRMED_SERVICE_REQUEST) {
                     status = true;
+                }
+            }
+        }
+    }
+
+    return status;
+}
+
+/**
+ * @brief True when the NPDU carries a confirmed-service APDU.
+ * @param pdu [in] Buffer containing the NPDU and APDU.
+ * @param pdu_len [in] The size of the received message in the pdu[] buffer.
+ * @return true for Confirmed-Request, SimpleACK, ComplexACK, SegmentACK,
+ *  Error, Reject, or Abort. False for an Unconfirmed-Request, a
+ *  network-layer message, or a PDU this stack cannot decode.
+ */
+bool npdu_confirmed_service_pdu(const uint8_t *pdu, uint16_t pdu_len)
+{
+    bool status = false;
+    int apdu_offset = 0;
+    uint8_t pdu_type = 0;
+    BACNET_NPDU_DATA npdu_data = { 0 };
+
+    if (pdu_len > 0) {
+        if (pdu[0] == BACNET_PROTOCOL_VERSION) {
+            apdu_offset =
+                bacnet_npdu_decode(&pdu[0], pdu_len, NULL, NULL, &npdu_data);
+            if ((!npdu_data.network_layer_message) && (apdu_offset > 0) &&
+                (apdu_offset < pdu_len)) {
+                pdu_type = pdu[apdu_offset] & 0xF0;
+                switch (pdu_type) {
+                    case PDU_TYPE_CONFIRMED_SERVICE_REQUEST:
+                    case PDU_TYPE_SIMPLE_ACK:
+                    case PDU_TYPE_COMPLEX_ACK:
+                    case PDU_TYPE_SEGMENT_ACK:
+                    case PDU_TYPE_ERROR:
+                    case PDU_TYPE_REJECT:
+                    case PDU_TYPE_ABORT:
+                        status = true;
+                        break;
+                    default:
+                        break;
                 }
             }
         }

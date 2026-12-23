@@ -667,7 +667,7 @@ static void testLoadControlStateMachine(void)
     /* FinishedSuccessfulShed */
     datetime_set_values(&bdatetime, 2007, 2, 27, 23, 0, 0, 0);
     datetime_timesync(&bdatetime.date, &bdatetime.time, false);
-    Load_Control_State_Machine_Handler();
+    Load_Control_Timer(object_instance, 1);
     zassert_equal(
         Load_Control_Present_Value(object_instance), BACNET_SHED_INACTIVE,
         NULL);
@@ -1267,6 +1267,31 @@ static void test_Load_Control_Shed_Level_Write(void)
     zassert_equal(error_code, ERROR_CODE_VALUE_OUT_OF_RANGE, NULL);
     zassert_true(Load_Control_Shed_Level(object_instance, 3, &level), NULL);
     zassert_false(Load_Control_Shed_Level(object_instance, 4, &level), NULL);
+    zassert_true(
+        Load_Control_Shed_Level_Array(object_instance, 3, &entry), NULL);
+    zassert_true(strcmp(entry.Description, descriptions[2]) == 0, NULL);
+    /* a control character in a whole-array write is rejected before any
+       mutation of descriptions or Shed_Levels */
+    apdu_len = 0;
+    characterstring_init_ansi(&char_string, "would-overwrite");
+    apdu_len +=
+        encode_application_character_string(&apdu[apdu_len], &char_string);
+    characterstring_init_ansi(&char_string, "bad\ndesc");
+    apdu_len +=
+        encode_application_character_string(&apdu[apdu_len], &char_string);
+    status = test_shed_level_write(
+        object_instance, PROP_SHED_LEVEL_DESCRIPTIONS, BACNET_ARRAY_ALL, apdu,
+        apdu_len, &error_code);
+    zassert_false(status, NULL);
+    zassert_equal(error_code, ERROR_CODE_VALUE_OUT_OF_RANGE, NULL);
+    zassert_true(Load_Control_Shed_Level(object_instance, 3, &level), NULL);
+    zassert_false(Load_Control_Shed_Level(object_instance, 4, &level), NULL);
+    zassert_true(
+        Load_Control_Shed_Level_Array(object_instance, 1, &entry), NULL);
+    zassert_true(strcmp(entry.Description, descriptions[0]) == 0, NULL);
+    zassert_true(
+        Load_Control_Shed_Level_Array(object_instance, 2, &entry), NULL);
+    zassert_true(strcmp(entry.Description, descriptions[1]) == 0, NULL);
     zassert_true(
         Load_Control_Shed_Level_Array(object_instance, 3, &entry), NULL);
     zassert_true(strcmp(entry.Description, descriptions[2]) == 0, NULL);

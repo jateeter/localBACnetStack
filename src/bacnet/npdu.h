@@ -98,14 +98,6 @@ void npdu_encode_npdu_network(
 BACNET_STACK_EXPORT
 void npdu_copy_data(BACNET_NPDU_DATA *dest, const BACNET_NPDU_DATA *src);
 
-BACNET_STACK_DEPRECATED("Use bacnet_npdu_decode() instead")
-BACNET_STACK_EXPORT
-int npdu_decode(
-    const uint8_t *npdu,
-    BACNET_ADDRESS *dest,
-    BACNET_ADDRESS *src,
-    BACNET_NPDU_DATA *npdu_data);
-
 BACNET_STACK_EXPORT
 int bacnet_npdu_decode(
     const uint8_t *npdu,
@@ -116,6 +108,8 @@ int bacnet_npdu_decode(
 
 BACNET_STACK_EXPORT
 bool npdu_confirmed_service(const uint8_t *pdu, uint16_t pdu_len);
+BACNET_STACK_EXPORT
+bool npdu_confirmed_service_pdu(const uint8_t *pdu, uint16_t pdu_len);
 BACNET_STACK_EXPORT
 bool npdu_is_segmented_complex_ack_reply(const uint8_t *pdu, uint16_t pdu_len);
 BACNET_STACK_EXPORT

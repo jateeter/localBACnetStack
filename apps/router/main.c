@@ -78,6 +78,11 @@ int main(int argc, char *argv[])
         return 0;
     }
 
+    if ((argc > 1) && (strcmp(argv[1], "--help") == 0)) {
+        print_help();
+        return 0;
+    }
+
     atexit(cleanup);
 
     if (!parse_cmd(argc, argv)) {
@@ -156,7 +161,9 @@ int main(int argc, char *argv[])
 
                         if (network_msg) {
                             msg_data->ref_count = 1;
-                            send_to_msgbox(msg_src, &msg_storage);
+                            if (!send_to_msgbox(msg_src, &msg_storage)) {
+                                free_data(msg_data);
+                            }
                         } else if (
                             msg_data->dest.net != BACNET_BROADCAST_NETWORK) {
                             port =
@@ -180,20 +187,14 @@ int main(int argc, char *argv[])
                                 }
                             } else {
                                 msg_data->ref_count = 1;
-                                send_to_msgbox(port->port_id, &msg_storage);
+                                if (!send_to_msgbox(
+                                        port->port_id, &msg_storage)) {
+                                    free_data(msg_data);
+                                }
                             }
                         } else {
-                            port = head;
-                            msg_data->ref_count = port_count - 1;
-                            while (port != NULL) {
-                                if ((port->port_id == msg_src) ||
-                                    (port->state == FINISHED)) {
-                                    port = port->next;
-                                    continue;
-                                }
-                                send_to_msgbox(port->port_id, &msg_storage);
-                                port = port->next;
-                            }
+                            send_to_ports(
+                                msg_src, &msg_storage, msg_data, true);
                         }
                     } else if (buff_len == ROUTER_MSG_REJECT) {
                         msg_data->pdu = buff;
@@ -201,7 +202,9 @@ int main(int argc, char *argv[])
                         msg_storage.type = DATA;
                         msg_storage.data = msg_data;
                         msg_data->ref_count = 1;
-                        send_to_msgbox(msg_src, &msg_storage);
+                        if (!send_to_msgbox(msg_src, &msg_storage)) {
+                            free_data(msg_data);
+                        }
                     } else if (buff_len == -1) {
                         uint16_t net = msg_data->dest.net; /* NET to find */
                         PRINT(INFO, "Searching NET...\n");

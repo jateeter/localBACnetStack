@@ -13,10 +13,111 @@ The git repositories are hosted at the following sites:
 * <https://bacnet.sourceforge.net/>
 * <https://github.com/bacnet-stack/bacnet-stack/>
 
-## [unreleased] - 2026-11-24
+## [unreleased] - 2026-12-10
 
 ### Security
 
+### Added
+
+* Added device-local POSIX BACnet File helpers
+  bacfile_posix_local_write_record_data(),
+  bacfile_posix_local_read_record_data(), bacfile_posix_local_record_count(),
+  and bacfile_posix_local_file_size_set() in ports/posix/bacfile-posix.c to
+  allow device-local record and file-size operations without bypassing the
+  remote directory allowlist enforced by the public bacfile_posix_*
+  functions. Added unit tests. (#1693)
+
+### Changed
+
+### Fixed
+
+### Removed
+
+## [1.8.0] - 2026-12-08
+
+### Security
+
+* Secured bacapp_encode_data_list() and the WriteProperty,
+  AddListElement, RemoveListElement, and uptransfer encoders to measure
+  application value lists before fixed-buffer writes. The new
+  bacapp_encode_data_bounded() function rejects values and lists that exceed
+  the buffer. The encoders reject encoding failures and service frames that
+  exceed transmit buffer limits. Added unit tests. (#1681)
+* Secured filename_path_valid() with a cross-platform allowed directory list
+  and stricter lexical path checks that reject leading backslashes,
+  single-dot segments, trailing separators, mixed consecutive separators, and
+  control characters. File object Description writes now validate paths with
+  filename_path_valid() and return VALUE_OUT_OF_RANGE for disallowed paths.
+  Configured bacserv to restrict File object paths to the files directory by
+  default (configurable via BACNET_FILE_ALLOWED_DIRS), store the default
+  backup file at files/backup_1.bin, and create /opt/bacnet/files in the
+  Dockerfile. Added unit tests. (#1676)
+* Secured Device_Write_Property() in device.c and bacnet_device.c to limit
+  nested property writes across Channel, Timer, and mixed object chains.
+  Added BACNET_WRITE_PROPERTY_NESTING_MAX with a default of 5.
+  Device_Write_Property() returns the error OBJECT, BUSY when the nesting
+  depth reaches the limit. Replaced the per-object depth limits in Channel
+  and Timer. Added a unit test. (#1679)
+* Secured the BACnet router application (apps/router) to fix MSG_DATA
+  reference counting and free unsent broadcast and network messages. Added
+  send_to_ports() in network_layer.c to track queued recipients, release
+  references on failed sends, and free messages when no port receives them.
+  Guarded free_data() against NULL input and freed failed single-target
+  sends in main(). Added unit tests. (#1673)
+* Secured the BACnet/IPv6 VMAC table to limit entries to VMAC_TABLE_SIZE_MAX
+  (default 512) with least-recently-used eviction and TTL ageing via
+  VMAC_Maintenance_Timer() in bvlc6_maintenance_timer(). Updated
+  bbmd6_add_vmac() to look up known neighbors by key before scanning by data.
+  Rejected Forwarded-NPDU messages from hosts other than Remote_BBMD when
+  registered as a foreign device, and from hosts not in the BDT when
+  BBMD6_ENABLED is active. Added unit tests. (#1677)
+* Secured bsc_node_add_failed_request_info() in bsc-node.c to guard NULL
+  peer, VMAC, and UUID pointers and zero-fill absent fields, preventing a
+  NULL pointer dereference when the first BVLC-SC message on a new connection
+  fails to decode. Added a NULL node check in
+  bsc_node_store_failed_request_info() and a unit test. (#1675)
+* Secured bacfile_ramfs_write_record_data() in bramfs.c to remove an extra
+  byte from the buffer size calculation when replacing an existing record.
+  The extra byte left uninitialized realloc() memory at the end of the file,
+  grew the file size without limit, corrupted the record count, and exposed
+  uninitialized heap memory to AtomicReadFile requests. Added a unit test.
+  (#1672)
+* Secured bvlc_bbmd_enabled_handler() in h_bbmd.c to check that a
+  Distribute-Broadcast-To-Network sender is an active Foreign Device Table
+  entry. The handler returns BVLC_RESULT_DISTRIBUTE_BROADCAST_TO_NETWORK_NAK
+  when the table has no active entry for the sender. Both
+  bvlc_bbmd_enabled_handler() and bvlc_bbmd_disabled_handler() now discard
+  confirmed service requests in Distribute-Broadcast-To-Network and
+  Forwarded-NPDU messages. Both handlers drop Forwarded-NPDU frames from the
+  local BBMD address. The bvlc_bbmd_enabled_handler() function delivers valid
+  unconfirmed Distribute-Broadcast-To-Network NPDUs to the local application.
+  Added unit tests. (#1669)
+* Secured the BACnet/SC node switch to verify the peer VMAC in
+  Connect-Accept when bsc_node_switch_connect() requests an explicit
+  destination VMAC. The node switch disconnects the socket and drops
+  received PDUs when the peer VMAC does not match. URL-based connections
+  still accept the peer VMAC. Added unit tests. (#1667)
+* Secured node_alloc_address_resolution() in bsc-node.c to reset the VMAC,
+  URL count, used flag, and freshness timer on eviction. When the address
+  resolution table was full, eviction cleared only urls_num and kept the
+  evicted VMAC and timer. Added a unit test. (#1666)
+* Secured dynamic object creation with total and per-type object count
+  limits and an optional approval callback. Added
+  BACNET_CREATE_OBJECT_LIST_MAX (default 128),
+  BACNET_CREATE_OBJECT_TYPE_MAX (default 32), and
+  create_object_bounded_process(). Added limit getters, setters, and
+  Device_Create_Object_Callback_Set() to device.c, bacnet_device.c, and
+  apps/piface/device.c, and set limits in apps/server and
+  apps/server-basic. CreateObject now returns RESOURCES,
+  NO_SPACE_FOR_OBJECT when the count reaches a limit. Added unit tests.
+  (#1663)
+* Secured bsc_node_process_received() in bsc-node.c to check that
+  node->node_switch is not NULL and node_switch_enabled() returns true
+  before it calls bsc_node_switch_process_address_resolution(). Added a
+  NULL check for the handle in
+  bsc_node_switch_process_address_resolution(). A received
+  Address-Resolution-ACK with direct connections disabled previously caused
+  a NULL pointer dereference. Added a unit test. (#1665)
 * Secured the BACnet router application to limit the size of the network
   messages that it encodes to the BACnet PDU capacity. The router rejects an
   oversized send to a datalink. The router limits the number of learned DNET
@@ -34,11 +135,18 @@ The git repositories are hosted at the following sites:
   uses a private writeback flag as the recursion guard when it writes to its
   members. The object returns the error OBJECT, BUSY on re-entry. Added a unit
   test. (#1646)
+* Secured the lighting operation decoders to reject an out-of-range
+  enumerated value. The old check used a value that was always zero. Added
+  boundary tests. (#1645)
 * Secured the Network Port object Accept-URIs property of the BACnet/SC
   port. The code passed the byte size and not the element count to the URI
   split function. A value with two or more separators wrote past the end of
   a local index array. Moved the helpers to bacstr.c as bacnet_splite() and
   bacnet_subsstr(). Added argument checks and unit tests. (#1642)
+* Secured bacnet_primitive_value_application_decode() to reject each tag
+  that the value structure cannot store. The decoder accepted an
+  OCTET_STRING of zero length as a Time_Value that
+  bacnet_time_value_encode() cannot encode. Added unit tests. (#1635)
 * Secured the bacnet_array_encode() function to return an error when an
   element encoder returns a negative length. The function added the negative
   length to the total and to the APDU pointer. The next element then wrote
@@ -81,6 +189,18 @@ The git repositories are hosted at the following sites:
 
 ### Added
 
+* Added BACNET_APPLICATION_TAG_VMAC_ENTRY (BACAPP_VMAC_ENTRY) support to
+  bacapp to decode the Virtual_MAC_Address_Table property as
+  BACnetVMACEntry. Added bacnet_vmac_entry_same() and
+  bacnet_vmac_entry_to_ascii() to compare and format entries as
+  "{VMAC,native}" in hexadecimal, and added a unit test. (#1654)
+* Added an optional fifth priority parameter to the uBASIC bac_write
+  statement and the bacnet_write_property callback, defaulting to
+  BACNET_MAX_PRIORITY (16) and clamping out-of-range values to
+  BACNET_NO_PRIORITY (0). Updated the stm32f4xx uBASIC port, README, and
+  unit tests. (#1678)
+* Added documentation for the external BACnet-Arduino library in
+  ports/Arduino/BACnet-Arduino.md. (#1657)
 * Added the dlmstp_send_pdu_queue_empty() and dlmstp_send_pdu_queue_full()
   functions to the Windows MS/TP ports. The ports protect the queue state
   with the mutex of the send and receive state machines. The dlmstp_cleanup()
@@ -105,6 +225,13 @@ The git repositories are hosted at the following sites:
   Notification_Class_Description_Duplicate() functions. ReadProperty and
   WriteProperty support the property. The Delete and Cleanup functions free
   it. Added unit tests. (#1611)
+* Added a QNX 8.0 port (ports/qnx) with BACnet MS/TP over RS-485 using the
+  devc-ser* drivers: termios with numeric speeds, readcond(), absolute-time
+  Tturnaround, optional RTS transmitter-enable via devctl(DCMD_CHR_SERCTL),
+  and a SCHED_FIFO MS/TP thread at a non-root priority. BACnet/IP reuses the
+  BSD code. Added the QNX branch to CMakeLists.txt, switched BACNET_PORT=qnx
+  in apps/Makefile to ports/qnx, and allowed the Modbus gateway serial code
+  on QNX.
 * Added a build of the BSD port for QNX 8.0 with BACnet/IP. Added
   BACNET_PORT=qnx to apps/Makefile. This option builds from ports/bsd, links
   libsocket, and defines _QNX_SOURCE. Changed ports/bsd/bacport.h and
@@ -127,6 +254,12 @@ The git repositories are hosted at the following sites:
 
 ### Changed
 
+* Changed Keylist_Next_Empty_Key() in keylist.c to use binary search for
+  the first key gap when the list has no duplicate keys. The function uses
+  one linear scan when duplicate keys exist. Changed CheckArraySize() to
+  double capacity with realloc() on growth and halve it at one quarter
+  capacity. Fixed KEY_LAST() in key.h to compare against KEY_ID_MASK. Added
+  unit tests. (#1664)
 * Changed the blink-warn of the Lighting Output object to stop after the
   configured number of blinks and to hold the level until the egress timer
   expires. The WARN_OFF and WARN_RELINQUISH callback runs only when the
@@ -148,14 +281,47 @@ The git repositories are hosted at the following sites:
 
 ### Fixed
 
+* Fixed days_of_week() in days.c to wrap the result into 1..7 (Monday to
+  Sunday) when epoch_day is not Monday. The old code returned values up to
+  13. Added unit tests in the days and dst test suites. (#1686)
+* Fixed snprintf_shift() in bvlc6.c to advance the buffer pointer only while
+  the formatted text fits in the buffer. When the text does not fit, the
+  function moves the pointer to the NUL byte and sets the buffer size to
+  zero. Added a unit test for bvlc6_address_to_ascii(). (#1684)
+* Fixed BVLC-SC header option validation in bvlc-sc.c and bsc-socket.c to
+  accept and skip unsupported received header options by their Header Length
+  instead of rejecting every option except Secure Path and Proprietary with
+  HEADER_ENCODING_ERROR. Added the 135-2024 BVLC-SC option types (Hello,
+  Identity, Hint, Token) to BVLC_SC_OPTION_TYPE and added a unit test.
+  (#1655)
+* Fixed the Linux MS/TP datalink in ports/linux/dlmstp.c to use the process
+  RLIMIT_RTPRIO limit when it is set below 99 instead of always requesting
+  SCHED_FIFO priority 99. Added dlmstp_thread_priority() so unprivileged
+  processes with a lower realtime priority limit still receive realtime
+  scheduling. (#1671)
+* Fixed the Linux and BSD receive functions for BACnet/IP, BACnet/IPv6,
+  Ethernet, ARCNET, and RS-485 to use poll() instead of select(). Applied
+  the same change to apps/router/ipmodule.c and
+  apps/modbus-gateway/modbus_rtu.c. FD_SET() wrote past the fd_set on the
+  stack for descriptor numbers at or above FD_SETSIZE. (#1668)
+* Fixed bws_cli_connect() in the BSD, Linux, and Windows BACnet/SC
+  WebSocket client ports to set cinfo.alpn to "http/1.1" instead of
+  "h2;http/1.1". (#1662)
+* Fixed bvlc-sc.c to encode and decode 16-bit BVLC-SC fields most
+  significant octet first with encode_unsigned16() and decode_unsigned16()
+  instead of memcpy(). This covers Message ID, Error Class, Error Code,
+  Max-BVLC-Length, Max-NPDU-Length, Vendor Identifier, and proprietary
+  option Header Length. Added a unit test. (#1656)
+* Fixed datalink_get_my_address() and datalink_get_broadcast_address() in
+  datalink.c to initialize the output BACNET_ADDRESS when the transport is
+  DATALINK_NONE. datalink_get_my_address() zeroes the address, and
+  datalink_get_broadcast_address() also sets net to
+  BACNET_BROADCAST_NETWORK. (#1653)
 * Fixed the handler_device_communication_control() function to check the
   password before it denies the deprecated DISABLE value. A DISABLE request
   without the valid password now gets the error SECURITY, PASSWORD_FAILURE.
   A DISABLE request with the valid password still gets the error SERVICES,
   SERVICE_REQUEST_DENIED. Added a unit test. (#1650)
-* Fixed the lighting operation decoders to reject an out-of-range
-  enumerated value. The old check used a value that was always zero. Added
-  boundary tests. (#1645)
 * Fixed the Network Port object BBMD-Broadcast-Distribution-Table property
   to write a BACnetLIST of ASN.1 entries. The old code wrote a fixed
   BACnetARRAY of BVLL entries. Made the BBMD-Foreign-Device-Table property
@@ -184,10 +350,6 @@ The git repositories are hosted at the following sites:
   dlmstp_send_pdu(). Added a unit test. (#1640)
 * Fixed MAX_BACNET_SERVICES_SUPPORTED for protocol revisions 22 and 23.
   (#1636)
-* Fixed bacnet_primitive_value_application_decode() to reject each tag that
-  the value structure cannot store. The decoder accepted an OCTET_STRING of
-  zero length as a Time_Value that bacnet_time_value_encode() cannot encode.
-  Added unit tests. (#1635)
 * Fixed the full array and full list writes to check each element before
   the write. Added the BACNET_STATUS_ERANGE status code. An element decode
   function returns it for a value that is out of range. The functions
@@ -730,17 +892,6 @@ The git repositories are hosted at the following sites:
   local code to use the new names. (#1415)
 
 ### Removed
-
-* Removed the Send_GetEvent_Global() function. GetEventInformation is a
-  confirmed service and cannot be broadcast. (#1573)
-* Removed the ports/bsd/stdbool.h file because it was picked up by every
-  file that includes <stdbool.h> due to ports/bsd being on on the include path.
-  Modern compilers no longer need this standard C99 header file. (#1512)
-* Removed unused application value conversion functions for primitive
-  data values. (#1502)
-* Removed unnecessary platform include from bacapp.c
-* Removed deprecated Borland build tools and related files (#1483)
-* Removed unused Network_Port_SC_Direct_Connect_Accept_URIs_Dirty_Set function.
 
 ## [1.6.0] - 2026-07-04
 
@@ -1326,7 +1477,7 @@ The git repositories are hosted at the following sites:
 
 ### Security
 
-* Secured BACnetAuthenticationFactorFormat decoding by refactoring deprecated
+* Secured BACnetAuthenticationFactor decoding by refactoring deprecated
   functions and validating with unit testing. (#1127)
 * Secured UnconfirmedEventNotification-Request and
   ConfirmedEventNotification-Request, BACnetNotificationParameters,
@@ -1716,23 +1867,6 @@ The git repositories are hosted at the following sites:
 * Fixed compiler warnings by removing extraneous structure dereferences.
 * Fixed doxygen build for newer doxygen. (#845)
 
-### Changed
-
-* Changed the folder for bacmini application to server-mini, and fixed
-  for Makefile and CMake builds. (#941)
-* Changed date encoding when year is out of range to use wildcard.
-  Updated APDU encoding pattern for date and time. (#897)
-* Change the basic CharacterString Value object by adding CreateObject and
-  DeleteObject service support. (#888) (#886)
-* Changed some debug.c module functions to macros to be able to use them
-  in code without having to add #ifdef around them in the code. This
-  enables smaller non-printing embedded builds to use the same handlers
-  as the example OS based applications. Refactored errno use in service
-  using debug_perror. Changed debug_perror usage to debug_fprintf.
-  Renamed debug_aprintf to debug_printf_stdout for clarity.
-  Converted most debug_fprintf usage to debug_print to reduce text
-  bloat in AVR build. (#885)
-
 ### Removed
 
 * Removed polarity property in binary value object as it is not standard. (#910)
@@ -1763,143 +1897,6 @@ The git repositories are hosted at the following sites:
 * Added code to parse BACnetAccessRule from ASCII command line. (#827)
 * Added a common BACnetARRAY write property iterator function. (#826)
 * Added cmake build artificats to gitignore.
-* Added some optional properties into the object property lists up to
-  protocol-revision 22. (#789)
-* Added serial-number property to basic device object example. (#789)
-* Added optional description property to basic network port object
-  example. (#788)
-* Added ucix_get_list and ucix_set_list function. (#780)
-* Added uci include and lib for cmake. (#779)
-* Added BACnet Ethernet support for MacOS X via pcap library. (#775)
-* Added local tool aptfile to use with apt based development
-  installation. (#772)
-* Added MS/TP support for MacOS X. (#764)
-* Added pre-commit clang-format 17 format check in pipeline. Formatted
-  entire code base except external/ folders. (#755)
-* Added RP and RPM error code indications in callbacks in bac-rw.c
-  module handling. (#756)
-* Added editorconfig, a widely used and supported file in profession IDEs.
-  The configuration file indicates how files should be formatted. (#753)
-* Added pre-commit configuration which can automatically check some basic
-  code formatting rules everytime someone makes commit. This can also be
-  used in the pipeline during a pull-request for automated checking.
-  pre-commit can also be used in a local workspace or within an IDE.
-  pre-commit makes it easy to select clang-format version so everyone is
-  using same one.
-* Added basic object-name get for ASCII names to enable free if they were
-  dynamically created. Added unit testing to validate the basic object
-  ASCII object-name API. (#754)
-
-### Changed
-
-* Changed the lint apt install in quality pipeline to be consistent (#837)
-* Changed apps/epics by enabling BACnetARRAY checking. (#823)
-* Changed  BACnet Ethernet and IPv6 on win32 by switching from
-  WinPcap to npcap.  Included npcap SDK in cmake and libs for
-  IPv6 in cmake. (#774)
-* Changed pipeline gcc.yml to reduce known warnings from legacy
-  API by adding LEGACY flag to make bip-apps with GNU99. (#795)
-* Changed ATmega168 example for ATmega328 on Arduino Uno R3 with DFR0259
-  RS485 shield. Added ADC interface from BDK port and mapped to some AV
-  objects. Removed MS/TP MAC address DIP switch GPIO and moved MS/TP
-  configuration to AV objects. Added AV units property. Added some
-  Uno R3 Digital Inputs and outputs mapped to some BV. Added AVR EEPROM
-  from BDK port and mapped some non-volatile data
-  including MAC address and max manager and baud rate,
-  device ID and names and description and location. (#784)
-* Changed the datalink abstraction to enable selecting multiple datalinks
-  using BACDL_MULTIPLE and one or more other BACDL defines. (#717)
-* Moved west manifest, zephyr folder, and ports/zephyr folders to
-  another repository <https://github.com/bacnet-stack/bacnet-stack-zephyr>
-  so that the rapid pace of Zephyr OS development changes will have
-  a less impact on the development of the BACnet Stack library. (#757)
-* Removed static scope on character array used for object-name since the array
-  gets copied into characterstring array and static is not needed. (#754)
-* Changed clang-format rules to always align const to left side,
-  and insertbraces to avoid having to use clang-tidy. (#753)
-* Moved external files, such as driver libraries, to external/ folders.
-  It is lot easier to work with automatic formatters if we have external
-  files in different folder. For some tools we can just exclude
-  external folder all together. (#744)
-* Changed most of the functions use of pointer parameters to const.
-  Used clang-tidy and sonarlint to help find places where const could be
-  easily applied. (#714)
-* Changed bacapp_snprintf_value() to be const correct. After that
-  we got a warning that the 4th function call argument is an uninitialized
-  value in bacapp_snprintf_weeklyschedule(). Fixed the warning by setting
-  array_index to zero. (#714)
-
-### Fixed
-
-* Fixed MS/TP zero-config preferred-station setting to not filter getter. (#844)
-* Fixed MS/TP module flush stderr compile error from leftover. (#844)
-* Fixed device object compile errors and added IPv6 recipes for blinkt
-  and piface (#841)
-* Fixed BACnet basic file object to have dynamic name, mime-type, path. (#835)
-* Fixed MS/TP Slave Node FSM to enable receiving DNER frames. (#832)
-* Fixed BACnetLightingCommand decode options by setting them. (#830)
-* Fixed jquery.js used for syntax highlighting in PERL documentation. (#817)
-* Fixed EXC_BAD_ACCESS in datalink_set() strcasecmp(). (#816)
-* Fixed BACNET_APPLICATION_DATA_VALUE declarations to be initialized so
-  that the next pointer is NULL by default. (#814)
-* Fixed mstpcap utility by setting This-Station to the MS/TP promiscuous
-  mode address 255. Fixed MS/TP receive filter for valid data frames which
-  was missing. Fixed MS/TP zero-config duplicate node detection. Reset
-  silence during MS/TP capture after writing packet to prevent endless
-  packets when stream is interrupted. (#812)
-* Fixed the Linux MSTP turnaround delay implementation. (#809)
-* Fixed app/router compiled with optimize Os when the program exits with
-  bit out of range 0 - FD_SETSIZE on fd_set. Solution disables optimize
-  for size by static set optimize 2 for GCC. Fixes (#793) (#808)
-* Fixed app/router-ipv6 duplicate symbol by using Device_Object_Instance_Number
-  from device-client.c module. Fixes (#778). (#806) (#807)
-* Fixed bsd/bip6.c:35:16: error: variadic macros are a C99 feature (#805)
-* Fixed MS/TP FSM TS (this station) filter that was removed for zero-config
-  permiscuous feature. (#803)
-* Fixed app router-ipv6 cmake (#800)
-* Fixed app router cmake (#799)
-* Fixed IP_DHCP_Enable property being present in Network Port object
-  by adding compiler define. (#796)
-* Fixed app/router in cmake recipe. (#794)
-* Fixed mismatched comments in netport.c module. (#792)
-* Fixed app/server when compiled with BAC_ROUTING. (#783)
-* Fixed a warning emitted from arm-none-eabi-gcc in hostnport.c (#785)
-* Fixed duplicated C file in CMakeLists.txt (#781)
-* Fixed cmake dependencies to build readbdt, readfdt and router-ipv6
-  if BACDL_BIP=OFF. (#777)
-* Fixed compiler warning in ports/bsd/rs485.c module. (#771)
-* Fixed UTF-8 passwords for DeviceCommunicationControl to hold up to
-  20 UTF-8 characters. (#767)
-* Fixed "types-limits" compiler warnings. (#766)
-* Fixed variable data type for boolean in RPM structure. Fixed RPM error
-  handling to use callback. Fixed bacrpm app example when not enough
-  command line parameters are used. Fixed empty-list EPICS printing.
-  Fixed RPM-Ack processing for end of list-of-results. Added minimal
-  handling for segmentation-not-supported during RPM of object
-  properties. (#765)
-* Fixed the order of operations in SubscribeCOV so the dest_index gets written
-  to the correct slot instead of an initial MAX_COV_SUBSCRIPTIONS-1. (#761)
-* Fixed some spelling typos in comments. (#762)
-* Fixed COV detection in the basic Binary Output object example. (#751)
-
-## [1.3.8] - 2024-08-26
-
-### Security
-
-* Secured and refactored BACnetActionCommand codec into bacaction.c module
-  for command object and added to bacapp module encode/decode with define
-  for enabling and pseudo application tag for internal use. (#702)
-* Secured ReadProperty-REQUEST and -ACK decoding. (#702)
-
-### Added
-
-* Added BACDL_ETHERNET build in the pipeline for MacOS Linux and Windows. (#822)
-* Added apps/router to ports/bsd by sharing API with ports/linux. (#821)
-* Added missing router-mstp in cmake (#820)
-* Added shield option explanation to ports/stm32f4xx/README.md (#749)
-* Added API for intrinsic reporting properties in Binary Value and Binary
-  Input objects (#742)
-* Added load control object into zephyr basic device example (#739)
 * Added clauses c) and f) of 13.3.6 (out_of_range) algorithm and enabling
   transitions from high/low limit states to normal when Event_Enable = 0 for
   the basic Analog Value and Analog Input objects (#733)
@@ -2076,589 +2073,3 @@ The git repositories are hosted at the following sites:
   the common src/bacnet/datalink for easier maintenance. (#661)
 * Removed creation of objects from basic device object into the server
   example. (#641)
-
-## [1.3.6] - 2024-05-12
-
-### Security
-
-* Fixed bacapp snprintf to account for string size zero behavior of snprintf.
-* Changed all the sprintf to use snprintf instead. (#628)
-
-### Added
-
-* Added Get/Set functions in the basic notification class object to support
-  properties relative permanence requirement. (#629)
-* Added help text to explain how to decode complex data in the WriteProperty
-  example app. (#627)
-* Added host_n_port_context_decode function.
-* Added timestamp & datetime snprintf ASCII function.
-* Added required linux Ethernet library for ethernet build. (#620)
-* Added .obj to gitignore. (#620)
-* Added create-object and delete-object recipes in GCC Makefile. (#620)
-* Added datalink timer to all example OS apps. (#620)
-* Added writefile API to basic file object example. (#620)
-* Added API to device-client to make it more robust. (#620)
-* Added API in network-port object for getting the ASCII object-name. (#620)
-* Added debug print with a timestamp option. (#620)
-* Added debug print with hex dump print. (#620)
-* Added API to network port object for activate and discard. (#620)
-* Added default define for debug with timestamp. (#620)
-* Added prototype in header for disabled debug printf. (#620)
-* Added fifo peek ahead function to peek at more than one byte. (#620)
-* Added get-mac value for network port that uses buffer rather than
-  octetstring. (#620)
-* Added API for basic multistate objects number-of-states.
-* Added reliability, active-text, inactive-text to basic binary-input object.
-* Added reliability property to basic binary-value object.
-* Added API for setting multi state text with null-terminated name lists
-  in basic objects. (#614)
-* Added Create/Delete object services to Analog Input, Analog Value,
-  Binary Input, Binary Value, Multistate Input, Multistate Value basic
-  object examples, and updated their units tests. (#612)
-
-### Changed
-
-* Changed clang-format to include AlignAfterOpenBracket: AlwaysBreak and
-  BinPackArguments: true. Used make pretty-test to reformat the test/bacnet
-  .c/.h files with the updated format.
-* Changed most microcontroller ports to use BACAPP_MINIMAL to specify
-  which datatypes can be written. (#620)
-* Changed format in CMake to enable cleaner SC merge. (#620)
-* Changed the first instance of a basic integer value object from 1 to 0. (#619)
-* Changed basic time-value object present-value to be decoupled from
-current time, and changed out-of-service property to be writable.
-
-### Fixed
-
-* Fixed nuisance print messages in ports/linux/dlmstp by changing
-  to debug print only. (#633)
-* Fixed compile warnings in basic objects. (#630)
-* Added API for setting multi state text with null-terminated name lists
-  in basic objects. (#630)
-* Fixed example app router-ipv6 to build under ports/win32. (#630)
-* Fixed example app router-mstp to build under ports/win32 with MinGW. (#630)
-* Fixed invalid comparison in life-safety-zone basic object.
-* Fixed CMake build for BDT and FDT to only apply to BIP and BIP6
-* Fixed basic notification class object logic behind valid transitions. (#623)
-* Fixed export build that uses rpm_ack_object_property_process(). (#622)
-* Fixed zephyr bip_get_addr endian UDP port number
-* Fixed BACnet port for APPLE to use BSD in CMake. (#620)
-* Fixed zephyr OS for BACnet/IP warning. (#620)
-* Fixed zephyr OS log to not require log_strdup. (#620)
-* Fixed UDP port endian for zephyr os BACnet/IP
-* Fixed basic network port object header dependency on readrange.h file
-* Fixed basic binary object active and inactive text setting.
-* Fixed unit test checking for unknown property in basic objects.
-* Fixed example apps to enable binding to device instance 4194303. (#615)
-* Fixed compile warnings in basic objects. (#614)
-* Fixed life safety zone default object name. (#613)
-
-## [1.3.5] - 2024-04-01
-
-### Security
-
-* Secured the WPM and RPM client service encoders. (#604)
-
-### Added
-
-* Added test for unsupported property to common property test.(#609)
-* Added a few core stack headers as includes into bacdef.h file.(#602)
-* Added Kconfig and bacnet-config.h options in ports/zephyr to keep small
-  footprint for MCUs having less RAM.(#606)
-* Added Keylist_Data_Free function to free all nodes and data in a list.(#595)
-* Added basic Life Safety Zone object type in the apps/server example,
-  with unit testing.(#595)
-* Added extended frame client unit test.(#592)
-
-### Changed
-
-* Changed property lists member function for WriteProperty default case
-  by refactoring.(#609)
-* Changed time-value object unit testing by refactoring.(#609)
-* Changed ports/zephry for BACnet/IP and date-time with latest
-  Zephyr OS.(#606)
-* Changed Zephyr OS west manifest to target zephyr v3.6.0.(#601)
-* Changed ZTEST_NEW_API adjustments as deprecated.(#601)
-* Changed position of bacnet/bacdef.h to be the first bacnet header
-  to include. BACnet headers need to pull in optional configuration and
-  optional ecosystem overrides to allow integrators to control
-  builds.  This change places bacnet/bacdef.h to the top of the BACnet
-  Stack header files to consistently introduce integrator and ports
-  header files.(#598)(#600)
-* Added dependent BACnet stack headers into bacdef.h file.(#602)
-* Changed bacdef.h and other stack includes in c/h files to have a
-  common pattern.(#602)
-* Moved bits.h, bytes.h, and bacnet_stack_exports.h under
-  bacnet/basic/sys/ folder.(#602)
-
-### Fixed
-
-* Fix double promotion in format specifier %f by casting floats
-  to double.(#608)
-* Fixed the implementation of object-instance and object index
-  differentiation object/basic/ai.c module.(#607)
-* Fixed RPM and WPM apps when fail to encode request.(#604)
-* Fixed WPM app number of arguments checking.(#604)
-* Fixed routing to a remote network in the router-mstp example.(#592)
-* Fixed handling of received MS/TP extended frames.(#592)
-* Fixed MSTP_Master_Node_FSM and MSTP_Slave_Node_FSM for extended frames.(#592)
-* Fixed MSTP COBS frame encoding.(#592)
-* Fixed router-ipv6 application for remote networks.(#592)
-
-### Removed
-
-* Removed BACnet objects from ports/zephyr. There should only be datalink
-  and OS related interfaces in OS ports.(#606)
-
-## [1.3.4] - 2024-03-02
-
-### Security
-
-* Secured bacapp_decode_application_data_safe(),bacapp_decode_application_data_len(),
-  bacapp_decode_context_data(), bacapp_decode_known_property() for timestamp,
-  bacapp_decode_context_data_len(), and bacapp_data_len() functions. (#578)
-
-### Added
-
-* Added SHIELD=dfr0259 or SHIELD=linksprite build options to RS485
-  driver for stm32f4xx port.
-* Added FAQ 18 for firewall info (#587)
-* Added a BASH script for parallel EPICS clients registering as foreign devices
-  to a BBMD (#586)
-* Added an example application - bacdiscover - to discover devices and their
-  objects and properties on a specific destination network. The application
-  uses a BACnet Discovery FSM module along with the BACnet R/W FSM.
-  The BACnet Discovery module stores the binary property data in Keylists
-  and includes device object property queries and iterators. (#583)
-* Added callback from BACnet R/W FSM module for I-Am messages. (#583)
-* Added an example application - bacapdu - to send an arbitrary
-  APDU string of hex-ASCII. (#580)
-* Added a clean target recipe in apps to remove stale libbacnet.a file.
-* Added missing binary input functions to set custom object names. (#574)
-* Added Keylist_Index_Key to deprecate Keylist_Key function in
-  keylist module. Added unit test for Keylist_Index_Key API. Changed
-  modules using Keylist_Key. Changed keylist module to use bool and
-  stdint value for key not found. (#572)
-* Added missing object functions to analog inputs and values. (#568)
-
-### Changed
-
-* Changed BACnet R/W FSM module to remove dependency on
-  rpm_ack_decode_service_request() which uses large calloc/free
-  value lists. Created an alternate RPM-ACK to RP-ACK processing
-  function. (#583)
-* Changed basic RPM handler to skip over unknown property values. (#583)
-* Changed the release script to use tag option and remove tag reminder.
-  Fixed release tool to have a prefix folder with the tag version name.
-  Enabled rebuilding tagged release code and zips in a working tree in temp folder.
-
-### Fixed
-
-* Fixed makefile for building the Linux router application. (#585)
-* Fixed Command, Credential Data Input, and Schedule objects unit tests. (#578)
-* Fixed apps/Makefile to use apps/lib/libbacnet.a library file instead of
-  a library file in system /usr/lib folder.
-* Fixed example Analog Output to set proper bounds for
-  Analog_Output_Present_Value_Set and Analog_Output_Present_Value_Write. (#575)
-* Fixed the Network Port object subnet mask for IP example. (#573)
-* Fixed bacnet_address_init() when setting only the dnet value. (#570)
-* Fixed MSVC snprintf from C99 in platform.h file. (#570)
-
-### Removed
-
-* Removed the ARM math library binary files in the stm32f4xx port
-
-## [1.3.3] - 2024-02-2
-
-### Security
-
-* Secured the following services by refactoring the size check
-  and refactoring the service requests from the service header,
-  adding APDU size checking and length features, and adding unit
-  tests to check for length when passing NULL buffer:
-  ARF/AWF/COV/CO/DO/DCC/Event/GE/ALE/RLE/LSO/RD/RR/RP/WP. (#553)
-
-### Added
-
-* Added bacapp decoding for accumulator SCALE property. (#566)
-* Added a MS/TP zero-config (automatically choose an unused MAC address)
-  using an algorithm that starts with MAC=64 and waits for a random number
-  of PFM (minimum of 8 plus modulo 64) before attempting to choose a MAC
-  sequentially from 64..127. The confirmation uses a 128-bit UUID with the
-  MSTP Test Request frame. The modifications are in src/bacnet/datalink/mstp.c
-  and src/bacnet/datalink/dlmstp.c modules enabling any device to use
-  zero-config if enabled. A working demonstration is in the ports/stm32f4xx
-  for the NUCLEO board. Complete unit testing is included.  Options include
-  lurking forever (wait for a router or another master node before joining)
-  or lurking for a minimum time (enables self forming automatic MAC addressing
-  device nodes). (#564)
-* Added basic Calendar object, unit tests, and integration with
-  example device object. (#440)
-* Added basic Time Value object, unit tests, and integration with
-  example device object. (#440)
-* Added the SpecialEvent struct for the Exception_Schedule property
-  of Schedule, encode/decode/same functions, unit tests, and integrated
-  into bacapp functions. (#474)
-* Added the CalendarEntry struct for the Date_List property of Calendar
-  and the SpecialEvent struct, encode/decode functions, unit tests, and
-  integrated into bacapp functions. (#474)
-* Added the DateRange struct for the Effective_Period property of Schedule,
-  encode/decode functions, unit tests, and integrated into bacapp
-  functions. (#474)
-* Added Binary Lighting Output object example. (#522)
-* Added more unit testing for device object.  (#522)
-* Added CMake to AT91SAM7S port example. (#560)
-* Added ports AT91SAM7S and STM32F4xx CMake builds into pipeline. (#560)
-* Added openocd debug launcher under vscode in STM32F4xx example. (#559)
-* Added generic property list member checking for write property members
-  of network port object in STM32F4xx example. (#559)
-* Added a new src/bacnet/datalink/dlmstp.c module as a reference.
-  Integrated the new dlmstp.c into the STM32F4xx example port. (#559)
-* Added CMake build option for stm32f4xx. Added fixes and comments to
-  stm32f4xx example device.c from bacnet/basic/object/device.c module. (#556)
-* Added apdu size checking on BACnetPropertyStates decode. Added more
-  BACnetPropertyStates codec unit test coverage. Added more enumerations
-  to BACNET_PROPERTY_STATES aka struct BACnetPropertyStates.
-* Added more tool descriptions to bin/readme.txt file.
-* Added McCabe complexity generation to Makefile.
-* Added bacnet_npdu_encode_pdu API with additional size of PDU argument. (#549)
-
-### Changed
-
-* Changed piface example app to support binary-lighting-output object type
-  and blink warn. (#522)
-* Changed example device object to not create objects
-  when device object-table is overridden  (#522)
-* Changed example STM32F4xx DLMSTP module to use core MSTP FSM
-* Changed automac module from ports into bacnet/datalink and added a unit
-  test. (#557)
-* Changed Life-Safety-Point object to use Create/Delete-Object (#555)
-* Changed npdu_encode function to return length when given a NULL buffer. (#549)
-* Changed NPDU handler use local buffer which reduced TSM dependency. (#549)
-
-### Fixed
-
-* Fixed CMakeLists.txt: to exclude h_routed_npdu.c when BAC_ROUTING=OFF. (#562)
-* Fixed BACNET_STACK_EXPORT macro to Analog_Output_Read_Property function. (#561)
-* Fixed build on FreeBSD. (#554)
-* Fixed spelling in bacucov help message.
-* Fixed COBS conversion for large MSTP data-not-expecting-reply frames. (#550)
-* Fixed compilation with BACNET_SVC_SERVER=1 for client apps. (#552)
-
-### Removed
-
-* Removed BACnetPropertyStates local enumeration BACNET_PROPERTY_STATE_TYPE.
-
-## [1.3.2] - 2023-12-21
-
-### Security
-
-* Secured bacdevobjpropref module decode buffer overflow reads (#541)
-* Secured BACnet app decode function APDU over-read (#546) [bugs:#85]
-
-### Added
-
-* Added st-link install recipe for stm32f4xx port example
-* Added defines for each supported BACAPP_TYPES_EXTRA (#543)
-  to enable selective footprint reduction of BACNET_APPLICATION_DATA_VALUE
-  struct (#411)
-* Added MSTP extended frames transmit to src/datalink/mstp.c module
-  and ports/stm32f4xx/dlmstp.c module (#531)
-* Added MSTP extended frames receiving to src/datalink/mstp.c module
-  used by mstpcap (#529)
-* Added menu to release script (#506)
-
-### Changed
-
-* Changed SubscribeCOV Cancellations to always reply with Result+ (#526)
-* Changed Who-Has to process when DCC initiation is disabled
-* Changed mstp.c external API to remove rs485.h dependency
-  for send frame. (#531)
-* Changed ReadRange handling to remove RefIndx == 0 condition as BACnet
-  norm allows this case (#539)
-* Changed BACnet app decode function APDU size datatype to 32-bit (#546)
-* Add WPM workaround for BTL Specified Test 9.23.2.X5 (#548)
-
-### Fixed
-
-* Fixed MSTP slave FSM for Data-Expecting-Reply frames (#538)
-* Removed duplicate cobs.c file in MSVC project (#535)
-* Fixed CMake for code::blocks build (#533)
-* Fixed BACnet/IP builds for BBMD clients without BBMD tables. (#523)
-* Fixed decoding empty array of complex type in RPM
-* Fixed device object ReinitializeDevice service handling examples of
-  no-password in the device. (#518)
-* Fixed DeviceCommunicationControl service handling example of
-  no-password in the device. (#518)
-* Fixed incorrect apdu_len calculation when encoding Recipient_List
-  which had resulted in malformed APDU. (#517)
-* Fixed reinitializing a bacnet stack on windows by checking
-  for valid socket before cleaning up WSA (#514)
-* Fixed a warning that 'device_id' is not used (#510)
-* Fixed Microsoft Visual Studio project by adding new linear.c (#507)
-
-### Removed
-
-* Removed linux/rx_fsm.c example which duplicated MSTPCAP features (#544)
-
-## [1.3.1] - 2023-09-29
-
-### Added
-
-* Added example Channel object WriteProperty callback into example Device objects. (#504)
-* Added Microsoft Visual Studio 2022 Community Edition solution to ports/win32 (#502)
-* Added details in apps/blinkt example about starting app with systemd (#505)
-
-### Fixed
-
-* Refactored WriteProperty of object-name property rules into example device object (#504)
-
-### Changed
-
-* Changed WriteProperty string property checker to ignore length
-  check with zero option.(#504)
-
-## [1.3.0] - 2023-09-28
-
-### Added
-
-* Added [feature#14] EventTimeStamp decoding from ReadPropertyMultiple app. (#503)
-* Added Channel, Color, Color Temperature, & Lighting Output demo
-  app with Blinkt! (#503)
-* Added pipeline build of piface and blinkt apps with Raspberry Pi
-  OS image. (#503)
-* Added linear interpolation library functions used in fading and ramping. (#503)
-
-### Changed
-
-* Added Device timer API to feed elapsed milliseconds to children
-  objects. (#503)
-* Changed gitignore to ease the maintainenance of source files in
-  app folder. (#503)
-* Changed example server app device simulator to use mstimer instead
-  of OS time. (#503)
-* Changed example channel object to be dynamically created or deleted. (#503)
-* Changed example channel object to handle color & color temperature
-  objects. (#503)
-
-### Fixed
-
-* Fixed datetime decode of invalid application tag. (#495)
-* Fixed extraneous SO_BINDTODEVICE error message in Linux BIP. (#498)
-* Fixed example Color, Color Temperature, and Lighting object fade,
-  ramp, and step. (#503)
-* Fixed and secured BACnetXYcolor and ColorCommand codecs. (#503)
-
-## [1.2.0] - 2023-09-11
-
-### Security
-
-* secured decoders for BACnetTimeValue, BACnetHostNPort, BACnetTimeStamp,
-BACnetAddress, and Weekly_Schedule and improved unit test code coverage. (#481)
-* secured AtomicReadFile and AtomicWriteFile service decoders and
-improved unit test code coverage. (#481)
-* secured BACnet Error service decoder and improved unit test code coverage. (#481)
-* secured ReinitializeDevice handler by clearing password before decoding (#485) (#487)
-
-### Added
-
-* Added or updated the BACnet primitive value decoders named bacnet_x_decode(),
-bacnet_x_application_decode() and bacnet_x_context_decode where x is one of
-the 13 BACnet primitive value names. The decoders can accept a NULL data
-value pointer when only the length is needed. (#481)
-* Added bacnet_tag_decode() and BACNET_TAG data structure. (#481)
-* Added improved unit test code for the primitive value decoders (#481)
-* Added improved test code coverage for BACnet objects and properties. (#481)
-
-### Changed
-
-* Changed the insecure decoding API decoration to 'deprecated' which is defined
-in src/bacnet/basic/sys/platform.h and can be disabled during a build. (#481)
-* Changed some of the BACnet primitive value encoders so that all of them can
-accept a NULL APDU buffer pointer when only the length is needed. (#481)
-
-### Fixed
-
-* Fixed missing Link_Speeds property in network port objects when
-Link_Speed property is writable (#488)
-* Fixed Microchip xmega xplained example project to build under GCC in pipeline.
-* Fixed BACnet/IP on OS to bind broadcast to specific port (#489)
-* Fixed (bug#83) mstpcap.exe permission denied in Wireshark (#492)
-* Fixed wrong calculation of frame length in bacapp_data_len(). In cases
-when 2 sets of opening & closing tags (first opening tag context tag is 3,
-second is 0) were sent, one of the frames wasn't added, and the resulted
-sum was wrong. Added unit test for case with two sets of opening & closing
-tags. (#491)
-
-## [1.1.2] - 2023-08-18
-
-### Security
-
-* Fixed bacapp_data_len() + bacnet_tag_number_and_value_decode() (#453)
-* Fixed router-mstp and router-ipv6 apps action for unknown dnet (#454)
-* Fixed router-mstp app to p revent npdu_len from wrapping around at npdu_len=1 (#452)
-* Fixed router app where port might be null (#451)
-* Fixed [bug#80] npdu_decode via deprecation (#447)
-* Fixed [bug#79] out of bounds jump in h_apdu.c:apdu_handler (#446)
-
-### Added
-
-* Added github.com to sf.net github workflow for releases (#471)
-* Added MSTP Slave Node option to stm32f10x port (#467)
-* Added AFL + Libfuzzer harnesses  (#455)
-
-### Changed
-
-* Improve router-mstp app usage (#470)
-* Updated zephyr to v3 4 0 in ci (#461) (#463)
-
-### Fixed
-
-* Fixed encode_context_bacnet_address (#464)
-* Fixed west.yml imported repository set (#460) (#462)
-* Fixed spurious interrupts from STM32 ORE (#456)
-* Fixed writeproperty app known property option and priority (#450)
-* Fixed segfault on mstp cleanup on linux port (#445)
-* Fixed minimal config by adding bitstring (#443)
-* Fixed WhoIs app APDU timeout (#444)
-
-## [1.1.1] - 2023-06-30
-
-### Fixed
-
-* Fixed BACnetARRAY encoder for index=ALL (#442)
-
-## [1.1.0] - 2023-06-25
-
-### Added
-
-* Added minimim support for BACnet protocol-revision 0 through 24. See
-BACNET_PROTOCOL_REVISION define in bacdef.h
-* Added example objects for color and color temperature, new for protocol-revision 24.
-* Added current-command-priority to output objects revision 17 or later.
-* Added demo apps ack-alarm, add-list-element, and event (#418)
-* Added UTC option to BACnet TimeSync app (#396)
-* Added --time and --date options to command line time sync for override (#215)
-* Added --retry option for repeating Who-Is or I-Am C number of times (#199)
-* Added write BDT application (#170)
-* Added repeat option to Who-Is and I-Am app (#117)
-* Added UTF8 multibyte to wide char printing in ReadProperty and ReadPropertyMultiple
-apps if supported by the compiler and C library (#106).
-- Added IPv6 Foreign Device Registration and IPv6 support for BSD and macOS for apps
-* Added example of spawning 100 servers using a BBMD connection.
-* Added COBS encode and decode from BACnet standard (#183)
-* Added Schedule encoding/decoding (#319)* Add What-Is-Network-Number and Network-Number-Is services (#304)
-* Added BACDL_CUSTOM datalink define which allows for externally linked datalink_xxx functions (#292)
-* Added Zephyr OS integration (see zephyr folder)
-
-### Changed
-
-* Modified example objects to support CreateObject and DeleteObject API for
-these objects: file, analog output, binary output, multi-state output, color,
-color temperature).
-* Unit tests and functional tests have been moved from the source C files
-into their own test files under the test folder in a src/ mirrored folder
-structure under test/.
-* The testing framework was moved from ctest to ztest, using CMake, CTest, and LCOV.
-It's now possible to visually view code coverage from the testing of each file
-in the library. The tests are run in continuous integration.  Adding new tests
-can be done by as copying an existing folder under test/ as a starting point, and
-adding the new test folder name into the CMakeLists.txt under test/ folder, or
-editing the existing test C file and extending or fixing the existing test.
-* Most (all?) of the primitive value encoders are now using a snprintf()
-style API pattern, where passing NULL in the buffer parameter will
-return the length that the buffer would use (i.e. returns the length that the
-buffer needs to be).  This makes simple to write the parent encoders to check
-the length versus their buffer before attempting the encoding at the expense of
-an extra function call to get the length.
-* BACnetARRAY property types now have a helper function to use for encoding (see bacnet_array_encode)
-
-## Deprecated
-
-* Added BACNET_STACK_DEPRECATED for functions which will be removed in a future
-release, with a suggested replacement function to use instead.
-
-## Fixed
-
-* Fixed WritePropertyMultiple decoding (#438)
-* Fixed WhoIs app APDU timeout
-* Fixed BACnetARRAY buffer access (#414) (#430) (#437)
-* Fixed complex event type decoding (#420)
-* Fixed VMAC address update for IPv6 (#429)
-* Fixed compiler warnings for C89 builds (#433)
-* Fixed win32 build warnings (#431)
-* Fixed MSTP stat lost_token_counter that was missing a drop case (#421)
-* Fixed and extend BACnetReliability per 135-2020 (#399)
-* Fixed BACnet property operational-certificate-file enum value (#395)
-* Fixed duplicate network port enums. Add BACnet/SC port types. (#388)
-* Fixed the length for bad data crc in mstpcap (#393)
-* Fixed decode_signed32() length for -8388608 and NULL apdu handling.
-* Fixed gateway example Makefile build warnings (#380)
-* Fixed gcc pedantic warnings and GNU89 GNU99 GNU11 and GNU17 warnings (#371)
-* Fixed use of memmove instead of memcpy with overlapping data (#361)
-* Fixed linkage conflict when use stack in C++ project (#360)
-* Fixed ipv6 bind interface for link local comunication (#359)
-* Fixed static timeGetTime. Make it similar to linux port (#358)
-* Fixed export ucix_for_each_section_type function (#357)
-* Fixed min data len for UNCONFIRMED_SERVICE_REQUEST from 3 to 2 (#356)
-* Fixed uninitialized and unused variable compiler Warnings (#353)
-* Fixed the Time stamp to print ISO 8601 format for event-time-stamps (#354)
-* Fixed apps/router/Makefile add CFLAGS (#352)
-* Fixed the install dll in bindir (#351)
-* Fixed APDU missing services
-* Fixed spelling errors
-* Fixed missing getter for broadcast BIP socket (#350)
-* Fixed RPM to return UNKNOWN_OBJECT for non-existent objects (#337)
-* Fixed BACnet object text off-by-one.
-* Fixed Notifications to initially be disabled.
-* Fixed BACnet/IP Forwarded NPDU to FDT entries
-* Fixed cppcheck warnings. Fix warnings found by splint (#324) (#250) (#244)
-* Fixed cross compile by convert struct tm and time.h to datetime.h usage (#330)
-* Fixed confirmed service with service supported enumeration
-* Fixed the RP handler (#323)
-* Fixed print property name and units for lighting objects (#313)
-* Fixed BACnet/IP on OS to listen to broadcast on a separate socket (#293)
-* Fixed segmentation error when file has capacity size (#300)
-* Fixed the bacapp snprintf return size (#294)
-* Fixed writepropertymultiple error handler (#289)
-* Fixed ports stm32f4xx IAR project warnings (#268)
-* Fixed BACnet application defines for STM32 IAR project (#267)
-* Fixed missing bigend.c file to IAR project (#266)
-* Fixed unreachable code in octetstring init ascii hex (#265)
-* Fixed confirmed request service decode error (#259)
-* Fixed BDT-1 port override and BIP NAT port number for apps (#252)
-* Fixed MSTP to discard confirmed local broadcast (#248)
-* Fixed file object TSM lookup PDU type comparison
-* Fixed "Analog" cruft in Integer value object example (#243) (#242)
-* Fixed double free rpm_data apps/readpropm (#241)
-* Fixed MSTP transmitted frame and pdu counters. Add more stats (#236) (#235)
-* Fixed bitstring capacity 8-bit size bug (#227)
-* Fixed valgrind warnings in trendlog functions (#226)
-* Fixed UCI compile errors (#220)
-* Fixed UCI device_init from src to apps to be more maintainable (#219)
-* Fixed network port object where BDT is required (#184)
-* Fixed keylist signed integer wraparound (#179)
-* Fixed FreeBSD 11 compile via gmake gcc (#180)
-* Fixed data race issues on ring buffer for MSTP (#174)
-* Fixed IPv6 MAC length to be 3 after public review (#169)
-* Fixed Send_WhoIs_Local destination address (#167)
-* Fixed DCC password out of range to reject (#166)
-* Fixed MSTP skip data state to result in not-for-us (#165)
-* Fixed the gateway example routing and lookups (#163)
-* Fixed Issue #157 (Router segfaults) (#159)
-* Fixed WPM for BTL * 9.23.2.X1 (#155)
-* Fixed the encoding of network port number for BACnet IP (#147)
-* Fixed confirmed APDU from original broadcast in BIP and BIP6 datalink to discard (#149)
-* Fixed Bug#74 Printing of the Read property acknowledgement when APDU len is > 255 bytes (#148)
-* Fixed RP and RPM Network Port for indefinite object instance (#146)
-* Fixed Linux BIP with no default gateway (#144)
-* Fixed Issue #129 compile of ports/linux/dlmstp_linux.h on Alpine Linux (#139)
-* Fixed atomic readfile app when file reports zero length (#133)
-* Fixed Bug#72 reading zero bytes in linux BIP (#132)
-* Fixed #125 mstp.c source include (#126)
-* Fixed mstpcap to ignore FF padding (#120)
-* Fixed file object file size type (#116)
-* Fixed confirmed ACK and simple ack callback without casting (#112)
-* Fixed AVR ports IDE project builds (#111)
-* Fixed BACDL_ETHERNET compilation (#108)
-* Fixed comments, add sanity checks, and implicit type conversion warning (#102)

@@ -558,20 +558,6 @@ int encode_bacnet_address(uint8_t *apdu, const BACNET_ADDRESS *destination)
     return apdu_len;
 }
 
-#if defined(BACNET_STACK_DEPRECATED_DISABLE)
-/**
- * @brief Decode a BACnetAddress and returns the number of apdu bytes consumed.
- * @param apdu  Receive buffer
- * @param value - parameter to store the value after decoding
- * @return length of the APDU buffer decoded, or BACNET_STATUS_ERROR
- * @deprecated use bacnet_address_decode() instead
- */
-int decode_bacnet_address(const uint8_t *apdu, BACNET_ADDRESS *value)
-{
-    return bacnet_address_decode(apdu, MAX_APDU, value);
-}
-#endif
-
 /**
  * @brief Encode a context encoded BACnetAddress
  * @param apdu - buffer to hold encoded data, or NULL for length
@@ -596,22 +582,6 @@ int encode_context_bacnet_address(
     return len;
 }
 
-#if defined(BACNET_STACK_DEPRECATED_DISABLE)
-/*
- * @brief Decodes a context tagged BACnetAddress value from APDU buffer
- * @param apdu - the APDU buffer
- * @param tag_number - context tag number to be encoded
- * @param value - parameter to store the value after decoding
- * @return length of the APDU buffer decoded, or BACNET_STATUS_ERROR
- * @deprecated use bacnet_address_context_decode() instead
- */
-int decode_context_bacnet_address(
-    const uint8_t *apdu, uint8_t tag_number, BACNET_ADDRESS *value)
-{
-    return bacnet_address_context_decode(apdu, MAX_APDU, tag_number, value);
-}
-#endif
-
 /**
  * @brief Encode a BACnetVMACEntry value
  *
@@ -630,6 +600,12 @@ int bacnet_vmac_entry_data_encode(uint8_t *apdu, const BACNET_VMAC_ENTRY *value)
     int apdu_len = 0, len;
 
     if (!value) {
+        return 0;
+    }
+    if ((value->virtual_mac_address.len >
+         sizeof(value->virtual_mac_address.adr)) ||
+        (value->native_mac_address_len > sizeof(value->native_mac_address))) {
+        /* lengths beyond the arrays that hold the addresses */
         return 0;
     }
     /* virtual-mac-address [0] OctetString */
@@ -746,6 +722,99 @@ int bacnet_vmac_entry_decode(
     apdu_len += len;
 
     return apdu_len;
+}
+
+/* move past what snprintf wrote, as bacapp_snprintf_shift does */
+static int bacnet_vmac_entry_shift(int len, char **buf, size_t *buf_size)
+{
+    if (len < 0) {
+        return 0;
+    }
+    if (*buf && *buf_size) {
+        if ((size_t)len < *buf_size) {
+            *buf += len;
+            *buf_size -= (size_t)len;
+        } else {
+            *buf += *buf_size - 1;
+            *buf_size = 1;
+        }
+    }
+    return len;
+}
+
+/**
+ * @brief Compare two BACnetVMACEntry values
+ * @param value1 - first value to compare
+ * @param value2 - second value to compare
+ * @return true if both have the same virtual and native MAC addresses
+ */
+bool bacnet_vmac_entry_same(
+    const BACNET_VMAC_ENTRY *value1, const BACNET_VMAC_ENTRY *value2)
+{
+    if (!value1 || !value2) {
+        return false;
+    }
+    if ((value1->virtual_mac_address.len != value2->virtual_mac_address.len) ||
+        (value1->native_mac_address_len != value2->native_mac_address_len)) {
+        return false;
+    }
+    if ((value1->virtual_mac_address.len >
+         sizeof(value1->virtual_mac_address.adr)) ||
+        (value1->native_mac_address_len > sizeof(value1->native_mac_address))) {
+        return false;
+    }
+    if (memcmp(
+            value1->virtual_mac_address.adr, value2->virtual_mac_address.adr,
+            value1->virtual_mac_address.len) != 0) {
+        return false;
+    }
+    return memcmp(
+               value1->native_mac_address, value2->native_mac_address,
+               value1->native_mac_address_len) == 0;
+}
+
+/**
+ * @brief Print a BACnetVMACEntry as its two addresses in hexadecimal,
+ *  the virtual MAC address first: "0010E1,00124B0029E7EF4206"
+ * @param str - the buffer, or NULL for the length only
+ * @param str_size - the size of the buffer
+ * @param value - the value to print
+ * @return the number of characters the whole text has, as snprintf
+ */
+int bacnet_vmac_entry_to_ascii(
+    char *str, size_t str_size, const BACNET_VMAC_ENTRY *value)
+{
+    int len = 0;
+    int slen = 0;
+    size_t i = 0;
+    uint8_t vmac_len = 0;
+    uint8_t native_len = 0;
+
+    if (!value) {
+        return 0;
+    }
+    vmac_len = value->virtual_mac_address.len;
+    if (vmac_len > sizeof(value->virtual_mac_address.adr)) {
+        vmac_len = sizeof(value->virtual_mac_address.adr);
+    }
+    native_len = value->native_mac_address_len;
+    if (native_len > sizeof(value->native_mac_address)) {
+        native_len = sizeof(value->native_mac_address);
+    }
+    for (i = 0; i < vmac_len; i++) {
+        slen = snprintf(
+            str, str_size, "%02X", (unsigned)value->virtual_mac_address.adr[i]);
+        len += bacnet_vmac_entry_shift(slen, &str, &str_size);
+    }
+    slen = snprintf(str, str_size, ",");
+    len += bacnet_vmac_entry_shift(slen, &str, &str_size);
+    for (i = 0; i < native_len; i++) {
+        slen = snprintf(
+            str, str_size, "%02X", (unsigned)value->native_mac_address[i]);
+        len += bacnet_vmac_entry_shift(slen, &str, &str_size);
+    }
+
+    return len;
 }
 
 /** Set a BACnet VMAC Address from a Device ID
