@@ -47,7 +47,7 @@
 - Pre-commit hooks (format + quality gates used by CI):
   - `pre-commit run --all-files`
 - Pre-commit hooks for only the files changed in the current branch:
-  - `pre-commit run --from-ref origin/master --to-ref HEAD`
+  - `pre-commit run --from-ref origin/main --to-ref HEAD`
 - Additional Make targets used in CI:
   - `make scan-build`
   - `make cppcheck`
