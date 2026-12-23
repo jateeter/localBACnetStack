@@ -1,0 +1,35 @@
+name: RealityEngine integration
+
+# Runs the fork's integration/realityengine Python checks. No path filter:
+# an upstream sync that only touches src/ can still break them (the FSGIM
+# surrogate policy pins src/bacnet/bacenum.h by hash).
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - '*'
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: integration/realityengine
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.11'
+    - name: Unit tests
+      run: python -m unittest discover -v -p 'test_*.py'
+    - name: Template drift check
+      run: python build_asset_template.py
+    - name: FSGIM surrogate policy
+      run: python surrogate_policy.py
