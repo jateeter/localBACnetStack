@@ -1066,25 +1066,6 @@ void Load_Control_Timer(uint32_t object_instance, uint16_t milliseconds)
 }
 
 /**
- * @brief Load Control State Machine Handler
- * @note call every #LOAD_CONTROL_TASK_INTERVAL_MS milliseconds
- * @deprecated Use Load_Control_Timer() instead
- */
-void Load_Control_State_Machine_Handler(void)
-{
-    unsigned count, index;
-    uint32_t object_instance;
-
-    count = Keylist_Count(Object_List);
-    while (count) {
-        count--;
-        index = count;
-        object_instance = Load_Control_Index_To_Instance(index);
-        Load_Control_Timer(object_instance, LOAD_CONTROL_TASK_INTERVAL_MS);
-    }
-}
-
-/**
  * @brief Get the priority for writing to the Manipulated Variable.
  * @param object_instance [in] The object instance number.
  */
@@ -1816,7 +1797,9 @@ static int Load_Control_Shed_Level_Descriptions_Element_Length(
     (void)object_instance;
     len = bacnet_character_string_buffer_application_decode(
         apdu, (uint32_t)apdu_size, &value);
-    if ((len > 0) && !bacnet_character_string_buffer_utf8_valid(&value)) {
+    if ((len > 0) &&
+        (!bacnet_character_string_buffer_utf8_valid(&value) ||
+         !utf8_isprintable(value.buffer, value.buffer_length))) {
         len = BACNET_STATUS_ERANGE;
     }
 
@@ -1857,7 +1840,7 @@ static BACNET_ERROR_CODE Load_Control_Shed_Level_Descriptions_Element_Write(
                 application_data, (uint32_t)application_data_len, &char_string);
             if (len <= 0) {
                 error_code = ERROR_CODE_INVALID_DATA_TYPE;
-            } else if (!characterstring_utf8_valid(&char_string)) {
+            } else if (!characterstring_utf8_printable(&char_string)) {
                 error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
             } else if (bacnet_character_cstring_from_characterstring_strdup(
                            &entry->Description, &char_string)) {
@@ -1916,7 +1899,7 @@ static bool Load_Control_Object_Name_Write(
 
     pObject = Object_Instance_Data(wp_data->object_instance);
     if (pObject) {
-        if (characterstring_utf8_valid(cstring)) {
+        if (characterstring_utf8_printable(cstring)) {
             status = bacnet_character_cstring_from_characterstring_strdup(
                 &pObject->Object_Name, cstring);
             if (!status) {
@@ -1950,7 +1933,7 @@ static bool Load_Control_Description_Write(
 
     pObject = Object_Instance_Data(wp_data->object_instance);
     if (pObject) {
-        if (characterstring_utf8_valid(cstring)) {
+        if (characterstring_utf8_printable(cstring)) {
             status = bacnet_character_cstring_from_characterstring_strdup(
                 &pObject->Description, cstring);
             if (!status) {

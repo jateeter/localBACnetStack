@@ -11,6 +11,7 @@
 #include <bacnet/basic/object/netport.h>
 #include <bacnet/basic/object/sc_netport.h>
 #include <bacnet/basic/object/bacfile.h>
+#include <bacnet/basic/sys/filename.h>
 #include <bacfile-posix.h>
 #include <property_test.h>
 #ifndef BACDL_BSC
@@ -86,6 +87,36 @@ static void test_network_port_name_description_write(void)
     status = Network_Port_Write_Property(&wp_data);
     zassert_true(status, NULL);
     zassert_not_null(Network_Port_Description(object_instance), NULL);
+    zassert_equal(
+        strcmp(Network_Port_Description(object_instance), test_description), 0,
+        NULL);
+
+    status = characterstring_init_ansi(&cstring, "bad\nname");
+    zassert_true(status, NULL);
+    wp_data.object_property = PROP_OBJECT_NAME;
+    wp_data.error_class = ERROR_CLASS_OBJECT;
+    wp_data.error_code = ERROR_CODE_SUCCESS;
+    wp_data.application_data_len =
+        encode_application_character_string(wp_data.application_data, &cstring);
+    zassert_false(Network_Port_Write_Property(&wp_data), NULL);
+    zassert_equal(wp_data.error_class, ERROR_CLASS_PROPERTY, NULL);
+    zassert_equal(wp_data.error_code, ERROR_CODE_VALUE_OUT_OF_RANGE, NULL);
+    zassert_true(Network_Port_Object_Name(object_instance, &object_name), NULL);
+    zassert_true(characterstring_ansi_same(&object_name, test_name), NULL);
+
+    status = characterstring_init_ansi(
+        &cstring,
+        "bad\xC2\x80"
+        "desc");
+    zassert_true(status, NULL);
+    wp_data.object_property = PROP_DESCRIPTION;
+    wp_data.error_class = ERROR_CLASS_OBJECT;
+    wp_data.error_code = ERROR_CODE_SUCCESS;
+    wp_data.application_data_len =
+        encode_application_character_string(wp_data.application_data, &cstring);
+    zassert_false(Network_Port_Write_Property(&wp_data), NULL);
+    zassert_equal(wp_data.error_class, ERROR_CLASS_PROPERTY, NULL);
+    zassert_equal(wp_data.error_code, ERROR_CODE_VALUE_OUT_OF_RANGE, NULL);
     zassert_equal(
         strcmp(Network_Port_Description(object_instance), test_description), 0,
         NULL);
@@ -1113,16 +1144,46 @@ static void test_network_port_sc_certificates(void)
     zassert_equal(
         file_instance, BSC_OPERATIONAL_CERTIFICATE_FILE_INSTANCE, NULL);
 
-    status = bacfile_create(BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE);
+    filename_denied_path_clear();
+    status = Network_Port_Certificate_Key_File_Path_Set(instance, filename_key);
     zassert_true(status, NULL);
-    bacfile_pathname_set(
-        BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE, filename_key);
-    status = Network_Port_Certificate_Key_File_Set(
-        instance, BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE);
-    zassert_true(status, NULL);
-    file_instance = Network_Port_Certificate_Key_File(instance);
     zassert_equal(
-        file_instance, BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE, NULL);
+        strcmp(Network_Port_Certificate_Key_File_Path(instance), filename_key),
+        0, NULL);
+    zassert_true(filename_path_denied(filename_key), NULL);
+    zassert_false(
+        bacfile_valid_instance(BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE),
+        NULL);
+
+    /* The same path stays configured when denial registration fails. */
+    status = Network_Port_Certificate_Key_File_Path_Set(instance, "bad/key/");
+    zassert_false(status, NULL);
+    zassert_equal(
+        strcmp(Network_Port_Certificate_Key_File_Path(instance), filename_key),
+        0, NULL);
+    {
+        static const char *const fillers[] = {
+            "filler_key_0.pem", "filler_key_1.pem", "filler_key_2.pem",
+            "filler_key_3.pem", "filler_key_4.pem", "filler_key_5.pem",
+            "filler_key_6.pem", "filler_key_7.pem",
+        };
+        unsigned i;
+
+        for (i = 0; i < (sizeof(fillers) / sizeof(fillers[0])); i++) {
+            (void)filename_denied_path_add(fillers[i]);
+        }
+    }
+    status = Network_Port_Certificate_Key_File_Path_Set(instance, filename_key);
+    zassert_true(status, NULL);
+    status =
+        Network_Port_Certificate_Key_File_Path_Set(instance, "new_key.pem");
+    zassert_false(status, NULL);
+    zassert_equal(
+        strcmp(Network_Port_Certificate_Key_File_Path(instance), filename_key),
+        0, NULL);
+    zassert_true(filename_path_denied(filename_key), NULL);
+    zassert_false(filename_path_denied("new_key.pem"), NULL);
+    filename_denied_path_clear();
 
     // reset
 

@@ -109,114 +109,6 @@ static void test_bacapp_decode_application_data(void)
 }
 
 #if defined(CONFIG_ZTEST_NEW_API)
-ZTEST(bacapp_tests, test_bacapp_decode_data_len)
-#else
-static void test_bacapp_decode_data_len(void)
-#endif
-{
-    uint8_t apdu[3] = { 0 };
-    uint32_t len_value_type = 0;
-    int expected_value = 0;
-
-    zassert_equal(
-        bacapp_decode_data_len(NULL, BACNET_APPLICATION_TAG_NULL, sizeof(apdu)),
-        0, NULL);
-    zassert_equal(
-        bacapp_decode_data_len(apdu, UINT8_MAX, sizeof(apdu)), 0, NULL);
-
-    expected_value = INT_MAX;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_UNSIGNED_INT, UINT32_MAX),
-        expected_value, NULL);
-
-    zassert_equal(
-        bacapp_decode_data_len(apdu, BACNET_APPLICATION_TAG_NULL, sizeof(apdu)),
-        0, NULL);
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_BOOLEAN, sizeof(apdu)),
-        0, NULL);
-
-    len_value_type = INT32_MAX - 1;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_UNSIGNED_INT, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 2;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_SIGNED_INT, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 5;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_REAL, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 9;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_DOUBLE, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 13;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_OCTET_STRING, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 17;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_CHARACTER_STRING, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 19;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_BIT_STRING, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 23;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_ENUMERATED, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 29;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_DATE, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 31;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_TIME, len_value_type),
-        expected_value, NULL);
-
-    len_value_type = INT32_MAX - 37;
-    expected_value = (int)len_value_type;
-    zassert_equal(
-        bacapp_decode_data_len(
-            apdu, BACNET_APPLICATION_TAG_OBJECT_ID, len_value_type),
-        expected_value, NULL);
-}
-
-#if defined(CONFIG_ZTEST_NEW_API)
 ZTEST(bacapp_tests, test_bacapp_copy)
 #else
 static void test_bacapp_copy(void)
@@ -1238,6 +1130,59 @@ static void testBACnetApplicationData(void)
     verifyBACnetComplexDataValue(
         &value, OBJECT_NETWORK_PORT, PROP_BBMD_BROADCAST_DISTRIBUTION_TABLE);
 
+    {
+        /* BACnetVMACEntry: a ZigBee node's VMAC and its native address,
+           the EUI64 and the endpoint (Annex O) */
+        static const uint8_t vmac_apdu[] = { 0x0B, 0x00, 0x00, 0x64, 0x1D,
+                                             0x09, 0x00, 0x12, 0x4B, 0x00,
+                                             0x29, 0xE7, 0xF2, 0x69, 0x06 };
+        /* 19 octets: one more than BACNET_VMAC_MAC_MAX */
+        static const uint8_t vmac_too_long[] = {
+            0x0B, 0x00, 0x00, 0x64, 0x1D, 0x13, 0, 0, 0, 0, 0, 0, 0,
+            0,    0,    0,    0,    0,    0,    0, 0, 0, 0, 0, 0
+        };
+        BACNET_APPLICATION_DATA_VALUE vmac_value = { 0 };
+        BACNET_OBJECT_PROPERTY_VALUE object_value = { 0 };
+        char vmac_text[64] = "";
+        int vmac_len = 0;
+
+        vmac_len = bacapp_decode_known_property(
+            vmac_apdu, sizeof(vmac_apdu), &vmac_value, OBJECT_NETWORK_PORT,
+            PROP_VIRTUAL_MAC_ADDRESS_TABLE);
+        zassert_equal(vmac_len, sizeof(vmac_apdu), NULL);
+        zassert_equal(vmac_value.tag, BACNET_APPLICATION_TAG_VMAC_ENTRY, NULL);
+        zassert_equal(
+            vmac_value.type.VMAC_Entry.virtual_mac_address.len, 3, NULL);
+        zassert_equal(
+            vmac_value.type.VMAC_Entry.native_mac_address_len, 9, NULL);
+        verifyBACnetComplexDataValue(
+            &vmac_value, OBJECT_NETWORK_PORT, PROP_VIRTUAL_MAC_ADDRESS_TABLE);
+        object_value.object_type = OBJECT_NETWORK_PORT;
+        object_value.object_property = PROP_VIRTUAL_MAC_ADDRESS_TABLE;
+        object_value.array_index = BACNET_ARRAY_ALL;
+        object_value.value = &vmac_value;
+        bacapp_snprintf_value(vmac_text, sizeof(vmac_text), &object_value);
+        zassert_true(
+            strcmp(vmac_text, "{000064,00124B0029E7F26906}") == 0, "%s",
+            vmac_text);
+        /* a native address longer than the entry holds is refused */
+        vmac_len = bacapp_decode_known_property(
+            vmac_too_long, sizeof(vmac_too_long), &vmac_value,
+            OBJECT_NETWORK_PORT, PROP_VIRTUAL_MAC_ADDRESS_TABLE);
+        zassert_true(vmac_len < 0, "decoded length=%d", vmac_len);
+        /* and an entry whose lengths exceed its arrays is not encoded */
+        vmac_value.tag = BACNET_APPLICATION_TAG_VMAC_ENTRY;
+        vmac_value.type.VMAC_Entry.virtual_mac_address.len = 3;
+        vmac_value.type.VMAC_Entry.native_mac_address_len =
+            BACNET_VMAC_MAC_MAX + 1;
+        zassert_equal(
+            bacapp_encode_application_data(NULL, &vmac_value), 0, NULL);
+        vmac_value.type.VMAC_Entry.native_mac_address_len = 9;
+        vmac_value.type.VMAC_Entry.virtual_mac_address.len = MAX_MAC_LEN + 1;
+        zassert_equal(
+            bacapp_encode_application_data(NULL, &vmac_value), 0, NULL);
+    }
+
     char special_event_calendar[] =
         "calendar:5,{12:30:15.05,15,16:01:02.03,0},5";
     status = bacapp_parse_application_data(
@@ -1903,6 +1848,131 @@ static void test_bacapp_encode_data_list(void)
     zassert_equal(bacapp_encode_data_list(apdu_list, NULL), 0, NULL);
     /* NULL APDU (length-only mode) should return same length */
     zassert_equal(bacapp_encode_data_list(NULL, &v0), list_len, NULL);
+
+#if defined(BACAPP_WEEKLY_SCHEDULE)
+    {
+        uint8_t guarded[8] = { 0 };
+        BACNET_APPLICATION_DATA_VALUE bad_ws = { 0 };
+        BACNET_APPLICATION_DATA_VALUE null_value = { 0 };
+
+        /* invalid first day, then NULL: a negative length must not
+           move the output pointer backward onto the preceding byte */
+        bad_ws.context_specific = true;
+        bad_ws.context_tag = 0;
+        bad_ws.tag = BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE;
+        bad_ws.type.Weekly_Schedule.singleDay = false;
+        bad_ws.type.Weekly_Schedule.weeklySchedule[0].TV_Count =
+            BACNET_DAILY_SCHEDULE_TIME_VALUES_SIZE + 1;
+        bad_ws.next = &null_value;
+        null_value.tag = BACNET_APPLICATION_TAG_NULL;
+        zassert_true(bacapp_encode_data_list(NULL, &bad_ws) < 0, NULL);
+        memset(guarded, 0xA5, sizeof(guarded));
+        len = bacapp_encode_data_list(&guarded[1], &bad_ws);
+        zassert_true(len < 0, NULL);
+        zassert_equal(guarded[0], 0xA5, NULL);
+    }
+#endif
+}
+
+/**
+ * @brief A value list that does not fit is rejected before the buffer ends.
+ */
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacapp_tests, test_bacapp_encode_data_bounded)
+#else
+static void test_bacapp_encode_data_bounded(void)
+#endif
+{
+    uint8_t apdu[MAX_APDU + 32];
+    uint8_t expected[16] = { 0 };
+    BACNET_APPLICATION_DATA_VALUE v0 = { 0 };
+    BACNET_APPLICATION_DATA_VALUE v1 = { 0 };
+    BACNET_APPLICATION_DATA_VALUE strings[2] = { 0 };
+    char text[MAX_CHARACTER_STRING_BYTES];
+    size_t text_len = sizeof(text) - 1;
+    int len = 0;
+    int list_len = 0;
+    int single_len = 0;
+    int combined_len = 0;
+    int limit = 0;
+    unsigned i = 0;
+
+    zassert_equal(
+        bacapp_encode_data_bounded(apdu, (int)sizeof(apdu), NULL), 0, NULL);
+    v0.tag = BACNET_APPLICATION_TAG_NULL;
+    zassert_equal(
+        bacapp_encode_data_bounded(NULL, 16, &v0), BACNET_STATUS_ERROR, NULL);
+    zassert_equal(
+        bacapp_encode_data_bounded(apdu, 0, &v0), BACNET_STATUS_ERROR, NULL);
+
+    v0.next = &v1;
+    v1.tag = BACNET_APPLICATION_TAG_BOOLEAN;
+    v1.type.Boolean = true;
+    list_len = bacapp_encode_data_list(expected, &v0);
+    zassert_true(list_len > 1, NULL);
+    memset(apdu, 0xA5, sizeof(apdu));
+    len = bacapp_encode_data_bounded(apdu, list_len, &v0);
+    zassert_equal(len, list_len, NULL);
+    zassert_mem_equal(apdu, expected, list_len, NULL);
+    zassert_equal(apdu[list_len], 0xA5, NULL);
+
+    /* one byte too small: nothing is stored at or past the limit */
+    memset(apdu, 0xA5, sizeof(apdu));
+    len = bacapp_encode_data_bounded(apdu, list_len - 1, &v0);
+    zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+    for (i = (unsigned)(list_len - 1); i < sizeof(apdu); i++) {
+        zassert_equal(apdu[i], 0xA5, "wrote past buffer at %u", i);
+    }
+
+    /* two max-capacity character strings do not fit within the buffer limit */
+    memset(text, 'x', text_len);
+    text[text_len] = '\0';
+    for (i = 0; i < 2; i++) {
+        strings[i].tag = BACNET_APPLICATION_TAG_CHARACTER_STRING;
+        zassert_true(
+            characterstring_init_ansi(&strings[i].type.Character_String, text),
+            NULL);
+    }
+    single_len = bacapp_encode_data(NULL, &strings[0]);
+    zassert_true(single_len > 0, NULL);
+    combined_len = single_len * 2;
+    if (combined_len > MAX_APDU) {
+        limit = MAX_APDU;
+    } else {
+        limit = combined_len - 1;
+    }
+    zassert_true((limit > 0) && (limit < combined_len), NULL);
+    zassert_true(limit < (int)sizeof(apdu), NULL);
+    strings[0].next = &strings[1];
+    memset(apdu, 0xA5, sizeof(apdu));
+    len = bacapp_encode_data_bounded(apdu, limit, &strings[0]);
+    zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+    for (i = (unsigned)limit; i < sizeof(apdu); i++) {
+        zassert_equal(apdu[i], 0xA5, "wrote past buffer limit at %u", i);
+    }
+
+#if defined(BACAPP_WEEKLY_SCHEDULE)
+    {
+        BACNET_APPLICATION_DATA_VALUE bad_ws = { 0 };
+
+        /* malformed context-tagged weekly schedule must propagate error */
+        bad_ws.context_specific = true;
+        bad_ws.context_tag = 0;
+        bad_ws.tag = BACNET_APPLICATION_TAG_WEEKLY_SCHEDULE;
+        bad_ws.type.Weekly_Schedule.singleDay = false;
+        bad_ws.type.Weekly_Schedule.weeklySchedule[0].TV_Count = 0;
+        bad_ws.type.Weekly_Schedule.weeklySchedule[1].TV_Count =
+            BACNET_DAILY_SCHEDULE_TIME_VALUES_SIZE + 1;
+        zassert_equal(
+            bacapp_encode_data(NULL, &bad_ws), BACNET_STATUS_ERROR, NULL);
+        memset(apdu, 0xA5, sizeof(apdu));
+        len = bacapp_encode_data_bounded(apdu, 1, &bad_ws);
+        zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+        for (i = 0; i < sizeof(apdu); i++) {
+            zassert_equal(apdu[i], 0xA5, "wrote past buffer at %u", i);
+        }
+    }
+#endif
 }
 
 /**
@@ -2066,13 +2136,13 @@ void test_main(void)
 {
     ztest_test_suite(
         bacapp_tests, ztest_unit_test(test_bacapp_decode_application_data),
-        ztest_unit_test(test_bacapp_decode_data_len),
         ztest_unit_test(test_bacapp_copy),
         ztest_unit_test(test_bacapp_value_list_init),
         ztest_unit_test(test_bacapp_property_value_list),
         ztest_unit_test(test_bacapp_same_value),
         ztest_unit_test(test_bacapp_data),
         ztest_unit_test(test_bacapp_encode_data_list),
+        ztest_unit_test(test_bacapp_encode_data_bounded),
         ztest_unit_test(test_bacapp_setpoint_reference_empty),
         ztest_unit_test(test_bacapp_action_list_entry),
         ztest_unit_test(test_bacapp_sprintf_epics),

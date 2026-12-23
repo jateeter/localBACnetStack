@@ -378,7 +378,7 @@ bool Audit_Log_Buffer_Size_Set(uint32_t object_instance, uint32_t buffer_size)
 {
     struct object_data *pObject;
     BACNET_AUDIT_LOG_RECORD *entry = NULL;
-    int i;
+    int count;
 
     pObject = Object_Data(object_instance);
     if (!pObject) {
@@ -387,13 +387,14 @@ bool Audit_Log_Buffer_Size_Set(uint32_t object_instance, uint32_t buffer_size)
     if (buffer_size > INT_MAX) {
         return false;
     }
-    if (buffer_size < pObject->Buffer_Size) {
-        /* The disposition of existing log records when Buffer_Size is written
-            is a local matter. We can shrink the log buffer. */
-        for (i = buffer_size; i < pObject->Buffer_Size; i++) {
-            entry = Keylist_Data_Delete_By_Index(pObject->Records, i);
-            free(entry);
-        }
+    /* The disposition of existing log records when Buffer_Size is written
+        is a local matter. Trim from the tail so each delete matches a stored
+        record and index shifts cannot skip live entries. */
+    count = Keylist_Count(pObject->Records);
+    while (count > (int)buffer_size) {
+        count--;
+        entry = Keylist_Data_Delete_By_Index(pObject->Records, count);
+        free(entry);
     }
     pObject->Buffer_Size = buffer_size;
 
@@ -630,7 +631,7 @@ static bool Audit_Log_Object_Name_Write(
 
     pObject = Object_Data(wp_data->object_instance);
     if (pObject) {
-        if (characterstring_utf8_valid(cstring)) {
+        if (characterstring_utf8_printable(cstring)) {
             status = bacnet_character_cstring_from_characterstring_strdup(
                 &pObject->Object_Name, cstring);
             if (!status) {
@@ -666,7 +667,7 @@ static bool Audit_Log_Description_Write(
 
     pObject = Object_Data(wp_data->object_instance);
     if (pObject) {
-        if (characterstring_utf8_valid(cstring)) {
+        if (characterstring_utf8_printable(cstring)) {
             status = bacnet_character_cstring_from_characterstring_strdup(
                 &pObject->Description, cstring);
             if (!status) {

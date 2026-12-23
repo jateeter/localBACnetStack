@@ -23,6 +23,8 @@ set(ZTST_DIR "${TST_DIR}/ztest/src")
 add_compile_definitions(
     BACNET_BIG_ENDIAN=0
     CONFIG_ZTEST=1
+    # two Network Port objects, for test_Device_Network_Port_Property_List_Instance
+    BACNET_NETWORK_PORTS_MAX=2
     )
 
 include_directories(
@@ -102,6 +104,7 @@ set(TEST_DEVICE_SOURCES
     ${SRC_DIR}/bacnet/basic/sys/bigend.c
     ${SRC_DIR}/bacnet/basic/sys/days.c
     ${SRC_DIR}/bacnet/basic/sys/debug.c
+    ${SRC_DIR}/bacnet/basic/sys/filename.c
     ${SRC_DIR}/bacnet/basic/sys/keylist.c
     ${SRC_DIR}/bacnet/basic/sys/lighting_command.c
     ${SRC_DIR}/bacnet/basic/sys/linear.c
@@ -192,6 +195,19 @@ configure_device_test_target(
   ON
   OFF)
 
+# BAC_ROUTING with Intrinsic Reporting test binary.
+add_executable(
+  ${PROJECT_NAME}_bac_routing_intrinsic_reporting
+  ${TEST_DEVICE_SOURCES}
+  ./src/intrinsic_reporting_stubs.c)
+configure_device_test_target(
+  ${PROJECT_NAME}_bac_routing_intrinsic_reporting
+  ON
+  OFF)
+target_compile_definitions(
+  ${PROJECT_NAME}_bac_routing_intrinsic_reporting
+  PRIVATE INTRINSIC_REPORTING)
+
 # BAC_ROUTING with Backup/Restore test binary.
 add_executable(${PROJECT_NAME}_bac_routing_backup_restore ${TEST_DEVICE_SOURCES})
 configure_device_test_target(
@@ -216,6 +232,10 @@ target_compile_definitions(${PROJECT_NAME}_mstp PRIVATE
 add_device_ctest(${PROJECT_NAME}_backup_restore ${basename}_backup_restore)
 # CTest pair for the BAC_ROUTING-only binary.
 add_device_ctest(${PROJECT_NAME}_bac_routing ${basename}_bac_routing)
+# CTest pair for the BAC_ROUTING with Intrinsic Reporting binary.
+add_device_ctest(
+  ${PROJECT_NAME}_bac_routing_intrinsic_reporting
+  ${basename}_bac_routing_intrinsic_reporting)
 # CTest pair for the BAC_ROUTING with Backup/Restore binary.
 add_device_ctest(${PROJECT_NAME}_bac_routing_backup_restore ${basename}_bac_routing_backup_restore)
 # CTest pair for the MS/TP datalink binary.

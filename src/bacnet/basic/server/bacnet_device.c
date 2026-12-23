@@ -3294,7 +3294,7 @@ bool Device_Write_Property_Local(BACNET_WRITE_PROPERTY_DATA *wp_data)
                         wp_data->error_class = ERROR_CLASS_PROPERTY;
                         wp_data->error_code = ERROR_CODE_DUPLICATE_NAME;
                     }
-                } else if (characterstring_utf8_valid(
+                } else if (characterstring_utf8_printable(
                                &value.type.Character_String)) {
                     status =
                         bacnet_character_cstring_from_characterstring_strdup(
@@ -3315,7 +3315,8 @@ bool Device_Write_Property_Local(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 wp_data, &value,
                 characterstring_capacity(&value.type.Character_String));
             if (status) {
-                if (characterstring_utf8_valid(&value.type.Character_String)) {
+                if (characterstring_utf8_printable(
+                        &value.type.Character_String)) {
                     status =
                         bacnet_character_cstring_from_characterstring_strdup(
                             &Location_String, &value.type.Character_String);
@@ -3336,7 +3337,8 @@ bool Device_Write_Property_Local(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 wp_data, &value,
                 characterstring_capacity(&value.type.Character_String));
             if (status) {
-                if (characterstring_utf8_valid(&value.type.Character_String)) {
+                if (characterstring_utf8_printable(
+                        &value.type.Character_String)) {
                     status =
                         bacnet_character_cstring_from_characterstring_strdup(
                             &Description_String, &value.type.Character_String);
@@ -3356,7 +3358,8 @@ bool Device_Write_Property_Local(BACNET_WRITE_PROPERTY_DATA *wp_data)
                 wp_data, &value,
                 characterstring_capacity(&value.type.Character_String));
             if (status) {
-                if (characterstring_utf8_valid(&value.type.Character_String)) {
+                if (characterstring_utf8_printable(
+                        &value.type.Character_String)) {
                     status =
                         bacnet_character_cstring_from_characterstring_strdup(
                             &Model_Name_String, &value.type.Character_String);
@@ -3608,7 +3611,7 @@ static bool Device_Write_Property_Object_Name(
     if (len > 0) {
         if ((characterstring_encoding(&value) != CHARACTER_UTF8) ||
             (characterstring_length(&value) == 0) ||
-            (!characterstring_printable(&value))) {
+            (!characterstring_utf8_printable(&value))) {
             wp_data->error_class = ERROR_CLASS_PROPERTY;
             wp_data->error_code = ERROR_CODE_VALUE_OUT_OF_RANGE;
         } else {
@@ -3673,7 +3676,7 @@ static void Device_Write_Property_Store(BACNET_WRITE_PROPERTY_DATA *wp_data)
  *              and new Value on entry, and APDU message on return.
  * @return True on success, else False if there is an error.
  */
-bool Device_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
+static bool Device_Write_Property_Object(BACNET_WRITE_PROPERTY_DATA *wp_data)
 {
     bool status = false; /* Ever the pessimist! */
     struct object_functions *pObject = NULL;
@@ -3753,6 +3756,40 @@ bool Device_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
     }
 
     return (status);
+}
+
+/** Current nesting depth of Device_Write_Property() */
+static unsigned Write_Property_Nesting;
+
+/** Looks up the requested Object and Property, and set the new Value in it,
+ *  if allowed.
+ * If the Object or Property can't be found, sets the error class and code.
+ * Objects that write to other objects, such as Channel and Timer, call this
+ * function recursively. Nesting deeper than BACNET_WRITE_PROPERTY_NESTING_MAX
+ * is refused to prevent stack exhaustion from a chain of objects.
+ * @ingroup ObjIntf
+ *
+ * @param wp_data [in,out] Structure with the desired Object and Property info
+ *              and new Value on entry, and APDU message on return.
+ * @return True on success, else False if there is an error.
+ */
+bool Device_Write_Property(BACNET_WRITE_PROPERTY_DATA *wp_data)
+{
+    bool status;
+
+    if (wp_data == NULL) {
+        return false;
+    }
+    if (Write_Property_Nesting >= BACNET_WRITE_PROPERTY_NESTING_MAX) {
+        wp_data->error_class = ERROR_CLASS_OBJECT;
+        wp_data->error_code = ERROR_CODE_BUSY;
+        return false;
+    }
+    Write_Property_Nesting++;
+    status = Device_Write_Property_Object(wp_data);
+    Write_Property_Nesting--;
+
+    return status;
 }
 
 /**
@@ -4136,6 +4173,10 @@ void Device_Delete_Objects(void)
  * @brief Loop through the Device object-list property and export to
  *  a file as BACnet CreateObject services with List of Initial Values
  *  for every writable property
+ * @note The backup state is BACKUP_FAILURE when the record of an object does
+ *  not fit in the APDU, or when the backup file does not store every byte
+ *  of that record. A backup does not report success with an incomplete
+ *  image (ANSI/ASHRAE 135-2024 Clause 19, Preparation for Backup).
  */
 void Device_Start_Backup(void)
 {
@@ -4150,6 +4191,7 @@ void Device_Start_Backup(void)
     BACNET_CREATE_OBJECT_DATA create_data = { 0 };
     bool status = false;
     int32_t len = 0, offset = 0;
+    uint32_t bytes_written = 0;
 
     object_count = Device_Object_List_Count();
     for (i = 0; i < object_count; i++) {
@@ -4170,10 +4212,17 @@ void Device_Start_Backup(void)
                 property_list.Proprietary.pList, writable_properties,
                 Device_Read_Property);
             if (len > 0) {
-                (void)bacfile_write_offset(
+                bytes_written = bacfile_write_offset(
                     Configuration_Files[0], offset, &object_apdu[0],
                     (uint32_t)len);
+                if (bytes_written != (uint32_t)len) {
+                    Backup_State = BACKUP_STATE_BACKUP_FAILURE;
+                    return;
+                }
                 offset += len;
+            } else {
+                Backup_State = BACKUP_STATE_BACKUP_FAILURE;
+                return;
             }
         }
     }

@@ -89,14 +89,6 @@ BACNET_STACK_EXPORT
 int encode_context_bacnet_address(
     uint8_t *apdu, uint8_t tag_number, const BACNET_ADDRESS *destination);
 
-BACNET_STACK_DEPRECATED("Use bacnet_address_decode() instead")
-BACNET_STACK_EXPORT
-int decode_bacnet_address(const uint8_t *apdu, BACNET_ADDRESS *destination);
-BACNET_STACK_DEPRECATED("Use bacnet_address_context_decode() instead")
-BACNET_STACK_EXPORT
-int decode_context_bacnet_address(
-    const uint8_t *apdu, uint8_t tag_number, BACNET_ADDRESS *destination);
-
 BACNET_STACK_EXPORT
 int bacnet_vmac_entry_data_encode(
     uint8_t *apdu, const BACNET_VMAC_ENTRY *value);
@@ -106,6 +98,12 @@ int bacnet_vmac_entry_encode(
 BACNET_STACK_EXPORT
 int bacnet_vmac_entry_decode(
     const uint8_t *apdu, uint32_t apdu_size, BACNET_VMAC_ENTRY *value);
+BACNET_STACK_EXPORT
+bool bacnet_vmac_entry_same(
+    const BACNET_VMAC_ENTRY *value1, const BACNET_VMAC_ENTRY *value2);
+BACNET_STACK_EXPORT
+int bacnet_vmac_entry_to_ascii(
+    char *str, size_t str_size, const BACNET_VMAC_ENTRY *value);
 BACNET_STACK_EXPORT
 bool bacnet_vmac_address_set(BACNET_ADDRESS *addr, uint32_t device_id);
 

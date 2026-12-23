@@ -13,6 +13,13 @@
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
+#if !defined(ZEPHYR_PLATFORM)
+#if defined(_WIN32)
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
+#endif
 #include <zephyr/ztest.h>
 #include <bacnet/bacenum.h>
 #include <bacnet/basic/object/bacfile.h>
@@ -25,6 +32,7 @@
 #include <bacnet/datalink/bsc/bsc-event.h>
 #include <bacnet/bacdef.h>
 #include <bacnet/basic/sys/debug.h>
+#include <bacnet/basic/sys/filename.h>
 #include <bacfile-posix.h>
 
 unsigned char ca_key[] = {
@@ -1320,7 +1328,8 @@ unsigned char server_cert[] = {
 #define FILE_PREFIX "/lfs/"
 bool init_zephyr_env(void);
 #else
-#define FILE_PREFIX "./"
+/* A leading "./" is a dot segment. filename_path_valid() rejects it. */
+#define FILE_PREFIX "certs/"
 #endif
 
 /* Netport constants */
@@ -1402,6 +1411,8 @@ static void deinit_node_ev(node_ev_t *ev)
 static void datalink_wait_for_connection_to_hub(node_ev_t *ev)
 {
     BACNET_SC_HUB_CONNECTOR_STATE st;
+    uint32_t elapsed_ms = 0;
+
     call_maintenance_timer(1, 0);
     while (1) {
         bsc_event_timedwait(ev->e, WAIT_EVENT_MS);
@@ -1410,6 +1421,11 @@ static void datalink_wait_for_connection_to_hub(node_ev_t *ev)
 
         if (st == BACNET_SC_HUB_CONNECTOR_STATE_CONNECTED_TO_PRIMARY ||
             st == BACNET_SC_HUB_CONNECTOR_STATE_CONNECTED_TO_FAILOVER) {
+            break;
+        }
+        elapsed_ms += WAIT_EVENT_MS;
+        if (elapsed_ms >= WAIT_EVENT_TIMEOUT_MS) {
+            zassert_true(false, "timeout waiting for hub connection");
             break;
         }
     }
@@ -1439,6 +1455,8 @@ static void wait_for_connection_to_hub(node_ev_t *ev, BSC_NODE *node)
 {
     BACNET_SC_HUB_CONNECTION_STATUS *st1;
     BACNET_SC_HUB_CONNECTION_STATUS *st2;
+    uint32_t elapsed_ms = 0;
+
     call_maintenance_timer(1, 0);
     while (1) {
         bsc_event_timedwait(ev->e, WAIT_EVENT_MS);
@@ -1450,6 +1468,11 @@ static void wait_for_connection_to_hub(node_ev_t *ev, BSC_NODE *node)
             break;
         }
         if (st2 && st2->State == BACNET_SC_CONNECTION_STATE_CONNECTED) {
+            break;
+        }
+        elapsed_ms += WAIT_EVENT_MS;
+        if (elapsed_ms >= WAIT_EVENT_TIMEOUT_MS) {
+            zassert_true(false, "timeout waiting for node hub connection");
             break;
         }
     }
@@ -1464,10 +1487,17 @@ static void wait_for_failed_request(
     BACNET_SC_FAILED_CONNECTION_REQUEST *r;
     int j = 0;
     int i = 0;
+    uint32_t elapsed_ms = 0;
+
     call_maintenance_timer(1, 0);
     while (1) {
         bsc_event_timedwait(ev->e, WAIT_EVENT_MS);
         call_maintenance_timer(0, WAIT_EVENT_MS);
+        elapsed_ms += WAIT_EVENT_MS;
+        if (elapsed_ms >= WAIT_EVENT_TIMEOUT_MS) {
+            zassert_true(false, "timeout waiting for failed request");
+            return;
+        }
         for (i = 0; i < Network_Port_SC_Failed_Connection_Requests_Count(
                             Network_Port_Index_To_Instance(0));
              i++) {
@@ -1494,9 +1524,15 @@ static void wait_for_failed_request(
 
 static bool wait_node_ev(node_ev_t *ev, BSC_NODE_EVENT wait_ev, BSC_NODE *node)
 {
+    uint32_t elapsed_ms = 0;
+
     call_maintenance_timer(1, 0);
     while (!bsc_event_timedwait(ev->e, WAIT_EVENT_MS)) {
         call_maintenance_timer(0, WAIT_EVENT_MS);
+        elapsed_ms += WAIT_EVENT_MS;
+        if (elapsed_ms >= WAIT_EVENT_TIMEOUT_MS) {
+            return false;
+        }
     }
     bws_dispatch_lock();
     if (ev->ev == wait_ev && ev->node == node) {
@@ -1518,10 +1554,17 @@ static bool wait_node_ev(node_ev_t *ev, BSC_NODE_EVENT wait_ev, BSC_NODE *node)
 static void
 wait_specific_node_ev(node_ev_t *ev, BSC_NODE_EVENT wait_ev, BSC_NODE *node)
 {
+    uint32_t elapsed_ms = 0;
+
     call_maintenance_timer(1, 0);
     while (1) {
         while (!bsc_event_timedwait(ev->e, WAIT_EVENT_MS)) {
             call_maintenance_timer(0, WAIT_EVENT_MS);
+            elapsed_ms += WAIT_EVENT_MS;
+            if (elapsed_ms >= WAIT_EVENT_TIMEOUT_MS) {
+                zassert_true(false, "timeout waiting for node event");
+                return;
+            }
         }
         bws_dispatch_lock();
         if (ev->ev == wait_ev && ev->node == node) {
@@ -1536,6 +1579,11 @@ wait_specific_node_ev(node_ev_t *ev, BSC_NODE_EVENT wait_ev, BSC_NODE *node)
             break;
         } else {
             bws_dispatch_unlock();
+            elapsed_ms += WAIT_EVENT_MS;
+            if (elapsed_ms >= WAIT_EVENT_TIMEOUT_MS) {
+                zassert_true(false, "timeout waiting for node event");
+                return;
+            }
         }
     }
 }
@@ -1642,6 +1690,16 @@ static void netport_object_init(
     const char *filename_cert = FILE_PREFIX "cert.pem";
     const char *filename_key = FILE_PREFIX "key.pem";
 
+#if !defined(ZEPHYR_PLATFORM)
+#if defined(_WIN32)
+    (void)_mkdir("certs");
+#else
+    (void)mkdir("certs", 0755);
+#endif
+    (void)filename_allowed_dir_add("certs");
+    (void)filename_denied_path_add(filename_key);
+#endif
+
     Network_Port_Init();
     Network_Port_Object_Instance_Number_Set(0, instance);
     Network_Port_Type_Set(instance, PORT_TYPE_BSC);
@@ -1664,13 +1722,12 @@ static void netport_object_init(
     Network_Port_Operational_Certificate_File_Set(
         instance, BSC_OPERATIONAL_CERTIFICATE_FILE_INSTANCE);
 
-    bacfile_create(BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE);
-    bacfile_pathname_set(
-        BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE, filename_key);
-    bacfile_write(
-        BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE, key, (uint32_t)key_size);
-    Network_Port_Certificate_Key_File_Set(
-        instance, BSC_CERTIFICATE_SIGNING_REQUEST_FILE_INSTANCE);
+    zassert_equal(
+        bacfile_pathname_write(filename_key, key, (uint32_t)key_size),
+        (uint32_t)key_size, NULL);
+    zassert_true(
+        Network_Port_Certificate_Key_File_Path_Set(instance, filename_key),
+        NULL);
 
     Network_Port_SC_Local_UUID_Set(instance, (BACNET_UUID *)local_uuid);
 
