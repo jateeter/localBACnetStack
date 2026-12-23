@@ -26,10 +26,12 @@ static int realityengine_parent_alive(void)
     return (unsigned long)getppid() == owner;
 }
 /* Initialization can block before the BACnet application loop starts. This
- * thread performs no BACnet calls and checks only the explicit owning parent. */
+ * thread performs no BACnet calls and checks only the explicit owning parent.
+ */
 static void *realityengine_parent_monitor(void *unused)
 {
-    static const char message[] = "BACnet supervisor owner is no longer present\n";
+    static const char message[] =
+        "BACnet supervisor owner is no longer present\n";
     (void)unused;
     for (;;) {
         if (!realityengine_parent_alive()) {
