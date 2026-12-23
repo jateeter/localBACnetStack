@@ -8,7 +8,7 @@
   "formalFsgimEquivalenceClaimed": false,
   "implementationRule": "Use actual BACnet object/property/device definitions as the working asset/attribute surrogate. Qualify implemented behavior and Source/actuation/readback per selected family; formal FSGIM text is not a blocker for this work.",
   "schemaSource": "src/bacnet/bacenum.h",
-  "schemaSourceSHA256": "f052c62bfedd3db2f5424f96d21d233e74d0a2b712f645111e317f872738ee23",
+  "schemaSourceSHA256": "dded740b09128ef3c3ea8e9d967372bea6f5188db0a91ad351e780af9327b37e",
   "objectAndPropertyIdentifiers": {
     "OBJECT_DEVICE": 8,
     "OBJECT_ANALOG_INPUT": 0,
